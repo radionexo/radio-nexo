@@ -295,6 +295,21 @@ export default function StudioDashboardPage() {
       current_song_title: cleanTitle,
       current_song_artist: cleanSub,
     });
+
+    // Also push the exact title/subtitle live to Radio Exodus (Icecast 2 metadata)
+    const rawUrl = radioStore.getStationState()?.current_song_url || '';
+    const bridgeBase =
+      rawUrl.startsWith('https://') && !rawUrl.endsWith('.mp3') && !rawUrl.includes('/songs/')
+        ? rawUrl.replace(/\/+$/, '')
+        : '';
+    if (bridgeBase) {
+      fetch(`${bridgeBase}/external-metadata`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: cleanTitle, subtitle: cleanSub }),
+      }).catch(() => {});
+    }
+
     setTitleSavedToast(true);
     setTimeout(() => setTitleSavedToast(false), 2200);
   };

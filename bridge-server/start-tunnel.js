@@ -95,26 +95,42 @@ bridgeProc.on('exit', (code) => {
 });
 
 // 3. Start Cloudflare Quick Tunnel (100% gratis, tráfico ilimitado, HTTPS + WSS automático)
-setTimeout(() => {
+let tunnelProc = null;
+let isShuttingDown = false;
+let tunnelAttempt = 0;
+
+function launchCloudflareTunnel() {
+  if (isShuttingDown) return;
   if (!fs.existsSync(CLOUDFLARED_BIN)) {
     console.error('[Error] No se encontró bridge-server/cloudflared.exe');
     process.exit(1);
   }
 
-  console.log('[2/2] Abriendo túnel HTTPS ilimitado con Cloudflare...');
-  const tunnelProc = spawn(
-    CLOUDFLARED_BIN,
-    ['tunnel', '--url', `http://127.0.0.1:${PORT}`, '--no-autoupdate'],
-    { stdio: ['ignore', 'pipe', 'pipe'] }
+  tunnelAttempt++;
+  const useHttp2 = tunnelAttempt >= 2;
+  console.log(
+    `[2/2] Abriendo túnel HTTPS ilimitado con Cloudflare${useHttp2 ? ' (modo HTTP/2)' : ''}...`
   );
 
+  const cfArgs = ['tunnel', '--url', `http://127.0.0.1:${PORT}`, '--no-autoupdate'];
+  if (useHttp2) {
+    cfArgs.push('--protocol', 'http2');
+  }
+
+  tunnelProc = spawn(CLOUDFLARED_BIN, cfArgs, { stdio: ['ignore', 'pipe', 'pipe'] });
+
   let syncedUrl = null;
+  let lastErrorLines = [];
   const handleTunnelOutput = (chunk) => {
     const text = chunk.toString();
     const match = text.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/i);
     if (match && match[0] !== syncedUrl) {
       syncedUrl = match[0];
+      tunnelAttempt = 0;
       syncBridgeUrlToSupabase(syncedUrl);
+    }
+    if (/ERR|failed|error/i.test(text)) {
+      lastErrorLines = text.trim().split(/\r?\n/).slice(-3);
     }
   };
 
@@ -122,15 +138,22 @@ setTimeout(() => {
   tunnelProc.stderr.on('data', handleTunnelOutput);
 
   tunnelProc.on('exit', (code) => {
-    console.log(`[Cloudflare Tunnel] Cerrado (código ${code}).`);
-    try { bridgeProc.kill(); } catch {}
-    process.exit(code || 0);
+    if (isShuttingDown) return;
+    console.warn(`[Cloudflare Tunnel] Cerrado (código ${code}).`);
+    if (lastErrorLines.length > 0) {
+      console.warn('[Cloudflare Detalle]', lastErrorLines.join(' | '));
+    }
+    console.log('[Cloudflare Tunnel] Reintentando conexión en 3 segundos...');
+    setTimeout(launchCloudflareTunnel, 3000);
   });
+}
 
-  process.on('SIGINT', () => {
-    console.log('\nCerrando transmisión de Radio Nexo...');
-    try { tunnelProc.kill(); } catch {}
-    try { bridgeProc.kill(); } catch {}
-    process.exit(0);
-  });
-}, 1000);
+setTimeout(launchCloudflareTunnel, 1000);
+
+process.on('SIGINT', () => {
+  isShuttingDown = true;
+  console.log('\nCerrando transmisión de Radio Nexo...');
+  try { if (tunnelProc) tunnelProc.kill(); } catch {}
+  try { bridgeProc.kill(); } catch {}
+  process.exit(0);
+});

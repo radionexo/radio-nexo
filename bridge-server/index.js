@@ -71,6 +71,7 @@ let externalSocket = null;
 let externalRelayStatus = 'idle'; // 'idle' | 'connecting' | 'connected' | 'error'
 let externalRelayError = null;
 let externalReconnectTimer = null;
+let currentExternalSongMeta = 'DJ EN VIVO - Radio Nexo';
 
 // Burst-on-connect buffer: ~96 KB (~4 seconds of 192kbps MP3 CBR)
 // Guarantees instant playback (<300ms) and absorbs mobile 4G/5G jitter
@@ -237,6 +238,10 @@ function connectExternalIcecast() {
         externalRelayStatus = 'connected';
         externalRelayError = null;
         console.log(`[${EXTERNAL_RADIO_NAME}] ✅ ¡CONECTADO AL AIRE! (${firstLine})`);
+        // Push current show/song title immediately upon connecting
+        if (currentExternalSongMeta) {
+          setTimeout(() => pushExternalIcecastMetadata(currentExternalSongMeta), 600);
+        }
       } else {
         externalRelayStatus = 'error';
         externalRelayError = `Servidor rechazó conexión: ${firstLine.trim() || 'Error auth'}`;
@@ -274,6 +279,44 @@ function connectExternalIcecast() {
   sock.on('close', () => {
     scheduleExternalReconnect('close');
   });
+}
+
+function pushExternalIcecastMetadata(songText) {
+  const clean = String(songText || '').trim();
+  if (!clean) return;
+  currentExternalSongMeta = clean;
+
+  if (!EXTERNAL_CONFIGURED) return;
+  if (externalRelayStatus !== 'connected') return;
+
+  const mount = EXTERNAL_ICECAST_MOUNT.startsWith('/')
+    ? EXTERNAL_ICECAST_MOUNT
+    : `/${EXTERNAL_ICECAST_MOUNT}`;
+  const auth = Buffer.from(`${EXTERNAL_ICECAST_USER}:${EXTERNAL_ICECAST_PASS}`).toString('base64');
+  const queryPath = `/admin/metadata?mount=${encodeURIComponent(mount)}&mode=updinfo&song=${encodeURIComponent(clean)}`;
+
+  const req = http.request(
+    {
+      hostname: EXTERNAL_ICECAST_HOST,
+      port: EXTERNAL_ICECAST_PORT,
+      path: queryPath,
+      method: 'GET',
+      headers: {
+        Authorization: `Basic ${auth}`,
+        'User-Agent': 'NexoRadioBridge/2.2',
+      },
+      timeout: 5000,
+    },
+    (res) => {
+      console.log(`[${EXTERNAL_RADIO_NAME}] 🎵 Metadata actualizada ("${clean}") -> HTTP ${res.statusCode}`);
+      res.resume();
+    }
+  );
+
+  req.on('error', (err) => {
+    console.warn(`[${EXTERNAL_RADIO_NAME}] Error enviando metadata:`, err.message);
+  });
+  req.end();
 }
 
 function applyBroadcastTarget(nextTarget) {
@@ -653,6 +696,30 @@ const server = http.createServer((req, res) => {
 
     req.on('end', () => handleSourceEnd('end'));
     req.on('close', () => handleSourceEnd('close'));
+    return;
+  }
+
+  // 4.0.5 Live External Icecast Metadata Update: POST /external-metadata { title, subtitle }
+  if (req.method === 'POST' && parsed.pathname === '/external-metadata') {
+    let rawBody = '';
+    req.on('data', (chunk) => {
+      rawBody += chunk.toString('utf8');
+      if (rawBody.length > 4096) req.destroy();
+    });
+    req.on('end', () => {
+      try {
+        const parsedBody = JSON.parse(rawBody || '{}');
+        const title = String(parsedBody.title || '').trim();
+        const subtitle = String(parsedBody.subtitle || '').trim();
+        const formatted = subtitle && subtitle !== title ? `${title} - ${subtitle}` : title || 'DJ EN VIVO';
+        pushExternalIcecastMetadata(formatted);
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, song: formatted }));
+      } catch {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: 'JSON inválido' }));
+      }
+    });
     return;
   }
 
