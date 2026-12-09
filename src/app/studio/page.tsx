@@ -287,7 +287,7 @@ export default function StudioDashboardPage() {
     }
   };
 
-  const handleSaveShowTitle = (e: React.FormEvent) => {
+  const handleSaveShowTitle = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanTitle = showTitleInput.trim() || 'DJ EN VIVO';
     const cleanSub = showSubtitleInput.trim() || 'Sesión en Directo · Radio Nexo';
@@ -303,15 +303,19 @@ export default function StudioDashboardPage() {
         ? rawUrl.replace(/\/+$/, '')
         : '';
     if (bridgeBase) {
-      fetch(`${bridgeBase}/external-metadata`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title: cleanTitle, subtitle: cleanSub }),
-      }).catch(() => {});
+      try {
+        await fetch(`${bridgeBase}/external-metadata`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title: cleanTitle, subtitle: cleanSub }),
+        });
+      } catch (err) {
+        console.warn('[Studio] Error enviando metadata a radio aliada:', err);
+      }
     }
 
     setTitleSavedToast(true);
-    setTimeout(() => setTitleSavedToast(false), 2200);
+    setTimeout(() => setTitleSavedToast(false), 2500);
   };
 
   const handleTriggerFx = (id: 'airhorn' | 'applause' | 'riser' | 'chime' | 'boom' | 'jingle') => {

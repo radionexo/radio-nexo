@@ -287,7 +287,7 @@ function pushExternalIcecastMetadata(songText) {
   currentExternalSongMeta = clean;
 
   if (!EXTERNAL_CONFIGURED) return;
-  if (externalRelayStatus !== 'connected') return;
+  if (broadcastTarget !== 'external' && broadcastTarget !== 'both') return;
 
   const mount = EXTERNAL_ICECAST_MOUNT.startsWith('/')
     ? EXTERNAL_ICECAST_MOUNT
@@ -308,8 +308,13 @@ function pushExternalIcecastMetadata(songText) {
       timeout: 5000,
     },
     (res) => {
-      console.log(`[${EXTERNAL_RADIO_NAME}] 🎵 Metadata actualizada ("${clean}") -> HTTP ${res.statusCode}`);
-      res.resume();
+      let respBody = '';
+      res.on('data', (c) => (respBody += c));
+      res.on('end', () => {
+        console.log(
+          `[${EXTERNAL_RADIO_NAME}] 🎵 Metadata actualizada ("${clean}") -> HTTP ${res.statusCode} ${respBody.trim().slice(0, 80)}`
+        );
+      });
     }
   );
 
