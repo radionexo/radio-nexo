@@ -81,6 +81,7 @@ function syncBridgeUrlToSupabase(bridgeUrl) {
 console.log('[1/2] Iniciando NEXO Radio Bridge Server (MP3 128k + Apple HLS iOS)...');
 const bridgeProc = spawn(process.execPath, [path.join(__dirname, 'index.js')], {
   env: {
+    ...envVars,
     ...process.env,
     PORT,
     STREAM_BITRATE: process.env.STREAM_BITRATE || '128',

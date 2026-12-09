@@ -132,20 +132,31 @@ export default function StudioDashboardPage() {
   );
   const [titleSavedToast, setTitleSavedToast] = useState(false);
 
-  // Live Bridge / Tunnel Monitor
+  // Live Bridge / Tunnel Monitor + External Radio Simulcast State
   const [bridgeStatus, setBridgeStatus] = useState<{
     online: boolean;
     isBroadcasting: boolean;
     audioListeners: number;
     bitrate: number;
     hlsReady: boolean;
+    broadcastTarget: 'nexo' | 'external' | 'both';
+    externalRadioName: string;
+    externalConfigured: boolean;
+    externalRelayStatus: 'idle' | 'connecting' | 'connected' | 'error';
+    externalRelayError: string | null;
   }>({
     online: false,
     isBroadcasting: false,
     audioListeners: 0,
     bitrate: 128,
     hlsReady: false,
+    broadcastTarget: 'nexo',
+    externalRadioName: 'Radio Exodus',
+    externalConfigured: false,
+    externalRelayStatus: 'idle',
+    externalRelayError: null,
   });
+  const [isSwitchingTarget, setIsSwitchingTarget] = useState(false);
 
   // Incoming audience reactions floating in studio
   const [floatingReactions, setFloatingReactions] = useState<LiveReactionEvent[]>([]);
@@ -205,6 +216,14 @@ export default function StudioDashboardPage() {
             audioListeners: Number(data.listenersCount || 0),
             bitrate: Number(data.bitrate || 128),
             hlsReady: Boolean(data.hlsReady),
+            broadcastTarget:
+              data.broadcastTarget === 'external' || data.broadcastTarget === 'both'
+                ? data.broadcastTarget
+                : 'nexo',
+            externalRadioName: String(data.externalRadioName || 'Radio Exodus'),
+            externalConfigured: Boolean(data.externalConfigured),
+            externalRelayStatus: data.externalRelayStatus || 'idle',
+            externalRelayError: data.externalRelayError || null,
           });
         }
       } catch {
@@ -284,6 +303,37 @@ export default function StudioDashboardPage() {
     setActiveFx(id);
     audioEngine.playSoundEffect(id);
     setTimeout(() => setActiveFx((prev) => (prev === id ? null : prev)), 400);
+  };
+
+  const handleChangeBroadcastTarget = async (target: 'nexo' | 'external' | 'both') => {
+    const rawUrl = radioStore.getStationState()?.current_song_url || '';
+    const bridgeBase =
+      rawUrl.startsWith('https://') && !rawUrl.endsWith('.mp3') && !rawUrl.includes('/songs/')
+        ? rawUrl.replace(/\/+$/, '')
+        : '';
+    if (!bridgeBase) return;
+
+    setIsSwitchingTarget(true);
+    try {
+      const res = await fetch(`${bridgeBase}/broadcast-target`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ target }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setBridgeStatus((prev) => ({
+          ...prev,
+          broadcastTarget: data.broadcastTarget || target,
+          externalRelayStatus: data.externalRelayStatus || prev.externalRelayStatus,
+          externalRelayError: data.externalRelayError || null,
+        }));
+      }
+    } catch (err) {
+      console.warn('[Studio] Error cambiando destino de transmisión:', err);
+    } finally {
+      setIsSwitchingTarget(false);
+    }
   };
 
   const isLiveOnAir = engineState.isMicOnAir || engineState.isBroadcasting;
@@ -476,6 +526,112 @@ export default function StudioDashboardPage() {
                 </button>
               </div>
             </div>
+          </div>
+
+          {/* 3-MODE BROADCAST DESTINATION / SIMULCAST SWITCHER */}
+          <div className="rounded-3xl glass-panel p-5 border border-white/5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Signal className="w-4 h-4 text-[#e5b45f]" />
+                <span className="text-xs font-bold uppercase tracking-wider text-white">
+                  Destino de Transmisión (Simulcast)
+                </span>
+              </div>
+
+              {/* Live status badge for External Ally Radio */}
+              {bridgeStatus.externalConfigured ? (
+                <span
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
+                    bridgeStatus.externalRelayStatus === 'connected'
+                      ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                      : bridgeStatus.externalRelayStatus === 'connecting'
+                      ? 'bg-amber-500/15 border-amber-500/40 text-amber-300 animate-pulse'
+                      : bridgeStatus.externalRelayStatus === 'error'
+                      ? 'bg-rose-500/15 border-rose-500/40 text-rose-300'
+                      : 'bg-white/5 border-white/10 text-gray-400'
+                  }`}
+                >
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      bridgeStatus.externalRelayStatus === 'connected'
+                        ? 'bg-emerald-400 animate-ping'
+                        : bridgeStatus.externalRelayStatus === 'connecting'
+                        ? 'bg-amber-400'
+                        : bridgeStatus.externalRelayStatus === 'error'
+                        ? 'bg-rose-400'
+                        : 'bg-gray-500'
+                    }`}
+                  />
+                  {bridgeStatus.externalRelayStatus === 'connected'
+                    ? `${bridgeStatus.externalRadioName} · EN VIVO`
+                    : bridgeStatus.externalRelayStatus === 'connecting'
+                    ? `Conectando a ${bridgeStatus.externalRadioName}...`
+                    : bridgeStatus.externalRelayStatus === 'error'
+                    ? `Error ${bridgeStatus.externalRadioName}`
+                    : `${bridgeStatus.externalRadioName} en espera`}
+                </span>
+              ) : (
+                <span className="text-[10px] text-gray-500">
+                  Reinicia iniciar-radio.bat para activar {bridgeStatus.externalRadioName}
+                </span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <button
+                type="button"
+                disabled={isSwitchingTarget || !bridgeStatus.online}
+                onClick={() => handleChangeBroadcastTarget('nexo')}
+                className={`px-3 py-2.5 rounded-xl border text-xs font-bold transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer disabled:opacity-40 ${
+                  bridgeStatus.broadcastTarget === 'nexo'
+                    ? 'bg-[#e5b45f] text-black border-[#f3c87a] shadow-lg shadow-[#e5b45f]/25'
+                    : 'bg-white/5 hover:bg-white/10 text-gray-300 border-white/10'
+                }`}
+              >
+                <span>🎙️ Solo Radio Nexo</span>
+                <span className={`text-[10px] font-medium ${bridgeStatus.broadcastTarget === 'nexo' ? 'text-black/75' : 'text-gray-500'}`}>
+                  Únicamente radionexo.co
+                </span>
+              </button>
+
+              <button
+                type="button"
+                disabled={isSwitchingTarget || !bridgeStatus.online || !bridgeStatus.externalConfigured}
+                onClick={() => handleChangeBroadcastTarget('external')}
+                className={`px-3 py-2.5 rounded-xl border text-xs font-bold transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer disabled:opacity-40 ${
+                  bridgeStatus.broadcastTarget === 'external'
+                    ? 'bg-sky-500 text-white border-sky-400 shadow-lg shadow-sky-500/25'
+                    : 'bg-white/5 hover:bg-white/10 text-gray-300 border-white/10'
+                }`}
+              >
+                <span>📡 Solo {bridgeStatus.externalRadioName}</span>
+                <span className={`text-[10px] font-medium ${bridgeStatus.broadcastTarget === 'external' ? 'text-white/80' : 'text-gray-500'}`}>
+                  Toma señal en su web
+                </span>
+              </button>
+
+              <button
+                type="button"
+                disabled={isSwitchingTarget || !bridgeStatus.online || !bridgeStatus.externalConfigured}
+                onClick={() => handleChangeBroadcastTarget('both')}
+                className={`px-3 py-2.5 rounded-xl border text-xs font-bold transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer disabled:opacity-40 ${
+                  bridgeStatus.broadcastTarget === 'both'
+                    ? 'bg-gradient-to-r from-rose-500 via-[#e5b45f] to-amber-400 text-black border-[#f3c87a] shadow-lg shadow-rose-500/25'
+                    : 'bg-white/5 hover:bg-white/10 text-gray-300 border-white/10'
+                }`}
+              >
+                <span>🔥 Ambas a la vez</span>
+                <span className={`text-[10px] font-medium ${bridgeStatus.broadcastTarget === 'both' ? 'text-black/75' : 'text-gray-500'}`}>
+                  Radio Nexo + {bridgeStatus.externalRadioName}
+                </span>
+              </button>
+            </div>
+
+            {bridgeStatus.externalRelayError && (
+              <p className="text-[11px] text-rose-300 bg-rose-500/10 border border-rose-500/30 rounded-xl px-3 py-1.5">
+                {bridgeStatus.externalRelayError}
+              </p>
+            )}
           </div>
 
           {/* EDITABLE LIVE SHOW TITLE & SUBTITLE CARD */}
