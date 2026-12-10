@@ -11,9 +11,17 @@ import {
   CheckCircle2,
   Clock,
   Flame,
+  Radio,
+  Signal,
+  RotateCcw,
 } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import { radioStore } from '@/lib/radioStore';
+import {
+  broadcastMetricsStore,
+  formatBroadcastDuration,
+  WeeklyDayPoint,
+} from '@/lib/broadcastMetricsStore';
 import { SongRequest } from '@/lib/types';
 
 interface TopSongItem {
@@ -27,6 +35,17 @@ export default function StudioReportsPage() {
   const [pushCount, setPushCount] = useState(0);
   const [totalMessages, setTotalMessages] = useState(0);
   const [requests, setRequests] = useState<SongRequest[]>([]);
+  const [weeklyDays, setWeeklyDays] = useState<WeeklyDayPoint[]>([]);
+  const [weeklyNexoSeconds, setWeeklyNexoSeconds] = useState(0);
+  const [weeklyExternalSeconds, setWeeklyExternalSeconds] = useState(0);
+  const [confirmReset, setConfirmReset] = useState(false);
+
+  const refreshWeeklyMetrics = () => {
+    const summary = broadcastMetricsStore.getWeeklySummary();
+    setWeeklyDays(summary.days);
+    setWeeklyNexoSeconds(summary.totalNexoSeconds);
+    setWeeklyExternalSeconds(summary.totalExternalSeconds);
+  };
 
   const loadAnalytics = async () => {
     setLoading(true);
@@ -46,6 +65,10 @@ export default function StudioReportsPage() {
       const reqs = await radioStore.getRequests();
       setRequests(reqs);
 
+      // Sync weekly broadcast hours per radio
+      await broadcastMetricsStore.syncFromSupabase();
+      refreshWeeklyMetrics();
+
       // Total chat messages count from Supabase
       if (isSupabaseConfigured && supabase) {
         const { count } = await supabase
@@ -61,12 +84,32 @@ export default function StudioReportsPage() {
   };
 
   useEffect(() => {
+    refreshWeeklyMetrics();
     loadAnalytics();
     const unsub = radioStore.subscribe(() => {
       setListenersNow(radioStore.getStationState().listeners_count || 1);
     });
-    return () => unsub();
+    const unsubMetrics = broadcastMetricsStore.subscribe(refreshWeeklyMetrics);
+    return () => {
+      unsub();
+      unsubMetrics();
+    };
   }, []);
+
+  const handleResetMetrics = async () => {
+    if (!confirmReset) {
+      setConfirmReset(true);
+      setTimeout(() => setConfirmReset(false), 3500);
+      return;
+    }
+    await broadcastMetricsStore.resetAllMetrics();
+    setConfirmReset(false);
+  };
+
+  const maxDaySeconds = Math.max(
+    60,
+    ...weeklyDays.map((d) => Math.max(d.nexoSeconds, d.externalSeconds))
+  );
 
   const reviewedCount = requests.filter((r) => r.status !== 'pending').length;
   const pendingCount = requests.filter((r) => r.status === 'pending').length;
@@ -152,6 +195,113 @@ export default function StudioReportsPage() {
           <p className="text-[11px] text-gray-400">
             {completionPct}% atendidas · {pendingCount} pendientes
           </p>
+        </div>
+      </div>
+
+      {/* Weekly Broadcast Time per Radio (Last 7 Days) */}
+      <div className="p-5 rounded-3xl glass-panel border border-white/10 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-xs font-black uppercase tracking-wider text-white flex items-center gap-2">
+              <Radio className="w-4 h-4 text-[#e5b45f]" />
+              Tiempo Transmitido Esta Semana (Últimos 7 Días)
+            </h2>
+            <p className="text-[11px] text-gray-400 mt-0.5">
+              Comparativa diaria automática de cuánto has estado al aire en cada emisora
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#e5b45f]/15 border border-[#e5b45f]/35 text-xs">
+              <span className="w-2.5 h-2.5 rounded-full bg-[#e5b45f]" />
+              <span className="text-gray-300 font-medium">Radio Nexo:</span>
+              <strong className="text-[#f3c87a] font-black">
+                {formatBroadcastDuration(weeklyNexoSeconds)}
+              </strong>
+            </div>
+
+            <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-sky-500/15 border border-sky-500/35 text-xs">
+              <span className="w-2.5 h-2.5 rounded-full bg-sky-400" />
+              <span className="text-gray-300 font-medium">Radio Exodus:</span>
+              <strong className="text-sky-300 font-black">
+                {formatBroadcastDuration(weeklyExternalSeconds)}
+              </strong>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleResetMetrics}
+              className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-all flex items-center gap-1 cursor-pointer ${
+                confirmReset
+                  ? 'bg-rose-500 text-white border-rose-400 animate-pulse'
+                  : 'bg-white/5 hover:bg-white/10 text-gray-400 hover:text-white border-white/10'
+              }`}
+              title="Reiniciar contador semanal"
+            >
+              <RotateCcw className="w-3 h-3" />
+              <span>{confirmReset ? '¿Confirmar?' : 'Reiniciar'}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* 7-Day Grouped Bar Chart */}
+        <div className="grid grid-cols-7 gap-2 sm:gap-4 pt-2">
+          {weeklyDays.map((day) => {
+            const nexoPct =
+              day.nexoSeconds > 0
+                ? Math.max(8, Math.round((day.nexoSeconds / maxDaySeconds) * 100))
+                : 0;
+            const extPct =
+              day.externalSeconds > 0
+                ? Math.max(8, Math.round((day.externalSeconds / maxDaySeconds) * 100))
+                : 0;
+
+            return (
+              <div
+                key={day.dateKey}
+                className={`flex flex-col items-center p-2 sm:p-3 rounded-2xl border transition-all ${
+                  day.isToday
+                    ? 'bg-white/[0.06] border-[#e5b45f]/40'
+                    : 'bg-white/[0.02] border-white/5'
+                }`}
+              >
+                {/* Bars container */}
+                <div className="h-32 sm:h-40 w-full flex items-end justify-center gap-1.5 sm:gap-2 pb-2">
+                  {/* Radio Nexo Bar */}
+                  <div
+                    className="w-3.5 sm:w-5 rounded-t-lg bg-gradient-to-t from-[#d9a149] to-[#f3c87a] transition-all duration-500 shadow-sm shadow-[#e5b45f]/30"
+                    style={{ height: `${nexoPct}%`, minHeight: day.nexoSeconds > 0 ? '6px' : '2px', opacity: day.nexoSeconds > 0 ? 1 : 0.15 }}
+                    title={`Radio Nexo (${day.dayLabel}): ${formatBroadcastDuration(day.nexoSeconds)}`}
+                  />
+                  {/* Radio Exodus Bar */}
+                  <div
+                    className="w-3.5 sm:w-5 rounded-t-lg bg-gradient-to-t from-sky-600 to-sky-400 transition-all duration-500 shadow-sm shadow-sky-500/30"
+                    style={{ height: `${extPct}%`, minHeight: day.externalSeconds > 0 ? '6px' : '2px', opacity: day.externalSeconds > 0 ? 1 : 0.15 }}
+                    title={`Radio Exodus (${day.dayLabel}): ${formatBroadcastDuration(day.externalSeconds)}`}
+                  />
+                </div>
+
+                {/* Day Label */}
+                <span
+                  className={`text-[11px] font-black uppercase ${
+                    day.isToday ? 'text-[#e5b45f]' : 'text-gray-300'
+                  }`}
+                >
+                  {day.dayLabel}
+                </span>
+
+                {/* Compact numeric readout */}
+                <div className="mt-1 flex flex-col items-center text-[9px] sm:text-[10px] font-mono leading-tight">
+                  <span className="text-[#f3c87a]">
+                    {day.nexoSeconds > 0 ? formatBroadcastDuration(day.nexoSeconds) : '—'}
+                  </span>
+                  <span className="text-sky-300">
+                    {day.externalSeconds > 0 ? formatBroadcastDuration(day.externalSeconds) : '—'}
+                  </span>
+                </div>
+              </div>
+            );
+          })}
         </div>
       </div>
 

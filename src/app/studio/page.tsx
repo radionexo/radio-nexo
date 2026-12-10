@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { audioEngine } from '@/lib/audioEngine';
 import { radioStore } from '@/lib/radioStore';
+import { broadcastMetricsStore } from '@/lib/broadcastMetricsStore';
 import { reactionsBus, LiveReactionEvent } from '@/lib/reactionsBus';
 import { StudioChatHub } from '@/components/studio/StudioChatHub';
 import { StudioPushPanel } from '@/components/studio/StudioPushPanel';
@@ -356,6 +357,18 @@ export default function StudioDashboardPage() {
   };
 
   const isLiveOnAir = engineState.isMicOnAir || engineState.isBroadcasting;
+
+  // Record weekly broadcast time per radio (Radio Nexo vs Radio Exodus) every 5s while live
+  useEffect(() => {
+    if (!engineState.isBroadcasting) return;
+    const timer = setInterval(() => {
+      broadcastMetricsStore.recordBroadcastSeconds(bridgeStatus.broadcastTarget, 5);
+    }, 5000);
+    return () => {
+      clearInterval(timer);
+      broadcastMetricsStore.flushToSupabase();
+    };
+  }, [engineState.isBroadcasting, bridgeStatus.broadcastTarget]);
 
   return (
     <div className="flex-1 flex flex-col p-4 sm:p-5 space-y-4 max-w-[1600px] w-full mx-auto">
