@@ -29,26 +29,21 @@ const envVars = loadEnvFile(ENV_LOCAL_PATH);
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || envVars.NEXT_PUBLIC_SUPABASE_URL;
 const SUPABASE_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || envVars.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
-function verifyTunnelReachable(bridgeUrl, attempt = 1) {
-  if (isShuttingDown || attempt > 8) return;
-  const req = https.get(`${bridgeUrl}/status`, { timeout: 4000 }, (res) => {
-    res.resume();
-    if (res.statusCode === 200) {
-      console.log(`  🟢 [Verificado] Antena pública respondiendo en vivo (${bridgeUrl}/status)\n`);
-    } else {
-      setTimeout(() => verifyTunnelReachable(bridgeUrl, attempt + 1), 2500);
-    }
-  });
-  req.on('error', () => {
-    setTimeout(() => verifyTunnelReachable(bridgeUrl, attempt + 1), 2500);
-  });
-  req.on('timeout', () => {
-    req.destroy();
-    setTimeout(() => verifyTunnelReachable(bridgeUrl, attempt + 1), 2500);
+function checkUrlReachable(bridgeUrl) {
+  return new Promise((resolve) => {
+    const req = https.get(`${bridgeUrl}/status`, { timeout: 4000 }, (res) => {
+      res.resume();
+      resolve(res.statusCode === 200);
+    });
+    req.on('error', () => resolve(false));
+    req.on('timeout', () => {
+      req.destroy();
+      resolve(false);
+    });
   });
 }
 
-function syncBridgeUrlToSupabase(bridgeUrl) {
+function syncBridgeUrlToSupabase(bridgeUrl, providerLabel = 'Cloudflare Tunnel') {
   if (!SUPABASE_URL || !SUPABASE_KEY) {
     console.warn('[Sync] Faltan NEXT_PUBLIC_SUPABASE_URL o NEXT_PUBLIC_SUPABASE_ANON_KEY en .env.local');
     return;
@@ -75,14 +70,13 @@ function syncBridgeUrlToSupabase(bridgeUrl) {
     (res) => {
       if (res.statusCode >= 200 && res.statusCode < 300) {
         console.log('\n==============================================================');
-        console.log('  ✅ RADIO NEXO ONLINE — SINCRONIZADO CON RADIONEXO.CO');
+        console.log(`  ✅ RADIO NEXO ONLINE — SINCRONIZADO CON RADIONEXO.CO (${providerLabel})`);
         console.log(`  📡 Túnel HTTPS:  ${bridgeUrl}`);
         console.log(`  🎧 Stream MP3:   ${bridgeUrl}/live`);
         console.log(`  🍎 Stream iOS:   ${bridgeUrl}/hls/live.m3u8`);
         console.log('  🎙️  Ya puedes abrir radionexo.co/studio y darle ENTRAR AL AIRE');
         console.log('  ⚠️  Deja esta ventana abierta mientras transmites.');
         console.log('==============================================================\n');
-        setTimeout(() => verifyTunnelReachable(bridgeUrl, 1), 2000);
       } else {
         console.error(`[Sync] Error actualizando Supabase (HTTP ${res.statusCode})`);
       }
@@ -114,16 +108,66 @@ bridgeProc.on('exit', (code) => {
   process.exit(code || 0);
 });
 
-// 3. Start Cloudflare Quick Tunnel (100% gratis, tráfico ilimitado, HTTPS + WSS automático)
+// 3. Start HTTPS Tunnel (Cloudflare primary + automatic localhost.run SSH failover if Cloudflare DNS fails)
 let tunnelProc = null;
 let isShuttingDown = false;
 let tunnelAttempt = 0;
 
+function stopActiveTunnel() {
+  if (tunnelProc) {
+    try {
+      tunnelProc.removeAllListeners('exit');
+      tunnelProc.kill();
+    } catch {}
+    tunnelProc = null;
+  }
+}
+
+function launchBackupSshTunnel() {
+  if (isShuttingDown) return;
+  stopActiveTunnel();
+  console.log('[2/2] ⚡ Activando túnel HTTPS de respaldo (localhost.run)...');
+
+  tunnelProc = spawn(
+    'ssh',
+    [
+      '-o', 'StrictHostKeyChecking=no',
+      '-o', 'ServerAliveInterval=30',
+      '-o', 'ServerAliveCountMax=3',
+      '-R', `80:127.0.0.1:${PORT}`,
+      'nokey@localhost.run',
+    ],
+    { stdio: ['ignore', 'pipe', 'pipe'] }
+  );
+
+  let syncedUrl = null;
+  const handleSshOutput = (chunk) => {
+    const text = chunk.toString();
+    const match = text.match(/https:\/\/[a-z0-9.-]+\.lhr\.life/i);
+    if (match && match[0] !== syncedUrl) {
+      syncedUrl = match[0];
+      syncBridgeUrlToSupabase(syncedUrl, 'Túnel Respaldo HTTPS');
+    }
+  };
+
+  tunnelProc.stdout.on('data', handleSshOutput);
+  tunnelProc.stderr.on('data', handleSshOutput);
+
+  tunnelProc.on('exit', (code) => {
+    if (isShuttingDown) return;
+    console.warn(`[Túnel Respaldo] Cerrado (código ${code}). Reintentando en 3 segundos...`);
+    setTimeout(launchBackupSshTunnel, 3000);
+  });
+}
+
 function launchCloudflareTunnel() {
   if (isShuttingDown) return;
+  stopActiveTunnel();
+
   if (!fs.existsSync(CLOUDFLARED_BIN)) {
-    console.error('[Error] No se encontró bridge-server/cloudflared.exe');
-    process.exit(1);
+    console.warn('[Aviso] No se encontró cloudflared.exe, usando túnel de respaldo...');
+    launchBackupSshTunnel();
+    return;
   }
 
   tunnelAttempt++;
@@ -139,15 +183,37 @@ function launchCloudflareTunnel() {
 
   tunnelProc = spawn(CLOUDFLARED_BIN, cfArgs, { stdio: ['ignore', 'pipe', 'pipe'] });
 
-  let syncedUrl = null;
+  let candidateUrl = null;
+  let verified = false;
   let lastErrorLines = [];
+
+  const verifyOrFailover = async (url) => {
+    for (let i = 1; i <= 5; i++) {
+      if (isShuttingDown || verified) return;
+      await new Promise((r) => setTimeout(r, 2000));
+      const ok = await checkUrlReachable(url);
+      if (ok) {
+        verified = true;
+        tunnelAttempt = 0;
+        syncBridgeUrlToSupabase(url, 'Cloudflare Tunnel');
+        return;
+      }
+    }
+    if (!isShuttingDown && !verified) {
+      console.warn(
+        `[Cloudflare Tunnel] El dominio ${url} no respondió (posible caída temporal de DNS de trycloudflare.com).`
+      );
+      launchBackupSshTunnel();
+    }
+  };
+
   const handleTunnelOutput = (chunk) => {
     const text = chunk.toString();
     const match = text.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/i);
-    if (match && match[0] !== syncedUrl) {
-      syncedUrl = match[0];
-      tunnelAttempt = 0;
-      syncBridgeUrlToSupabase(syncedUrl);
+    if (match && match[0] !== candidateUrl) {
+      candidateUrl = match[0];
+      console.log(`[Cloudflare Tunnel] URL generada: ${candidateUrl} — verificando conexión pública...`);
+      verifyOrFailover(candidateUrl);
     }
     if (/ERR|failed|error/i.test(text)) {
       lastErrorLines = text.trim().split(/\r?\n/).slice(-3);
@@ -163,8 +229,12 @@ function launchCloudflareTunnel() {
     if (lastErrorLines.length > 0) {
       console.warn('[Cloudflare Detalle]', lastErrorLines.join(' | '));
     }
-    console.log('[Cloudflare Tunnel] Reintentando conexión en 3 segundos...');
-    setTimeout(launchCloudflareTunnel, 3000);
+    if (tunnelAttempt >= 2) {
+      launchBackupSshTunnel();
+    } else {
+      console.log('[Cloudflare Tunnel] Reintentando en modo HTTP/2 en 3 segundos...');
+      setTimeout(launchCloudflareTunnel, 3000);
+    }
   });
 }
 
