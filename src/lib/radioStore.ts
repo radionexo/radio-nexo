@@ -196,6 +196,32 @@ class RadioStore {
               await this.trackCurrentPresence();
             }
           });
+
+        // Lightweight fallback poll every 12s (only when tab is visible) so song titles
+        // pushed by desktop DJ NEXO / RoninDJ always appear live without needing F5
+        setInterval(async () => {
+          if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+          if (!supabase) return;
+          try {
+            const { data } = await supabase
+              .from('station_state')
+              .select('is_live,is_mic_active,current_song_title,current_song_artist,current_song_url,updated_at')
+              .eq('id', 'current')
+              .maybeSingle();
+            if (!data) return;
+            const current = this.getStationState();
+            const changed =
+              data.current_song_title !== current.current_song_title ||
+              data.current_song_artist !== current.current_song_artist ||
+              data.current_song_url !== current.current_song_url ||
+              data.is_live !== current.is_live;
+            if (changed) {
+              const merged = { ...current, ...data };
+              localStorage.setItem(STATE_KEY, JSON.stringify(merged));
+              this.notify();
+            }
+          } catch {}
+        }, 12000);
       }
     }
   }

@@ -391,40 +391,36 @@ async function syncNowPlaying(title, artist) {
   // 2. Push to Supabase station_state -> updates radionexo.co & mobile lock screens
   if (!SUPABASE_URL || !SUPABASE_KEY) return { ok: true, supabase: false };
 
-  return new Promise((resolve) => {
-    const endpoint = new URL('/rest/v1/station_state?id=eq.current', SUPABASE_URL);
-    const body = JSON.stringify({
+  const updatedAt = new Date().toISOString();
+  const patchRes = await supabaseRequest(
+    'PATCH',
+    '/rest/v1/station_state?id=eq.current',
+    {
       current_song_title: cleanTitle,
       current_song_artist: cleanArtist,
       is_live: true,
-      updated_at: new Date().toISOString(),
-    });
-    const req = https.request(
-      endpoint,
+      updated_at: updatedAt,
+    },
+    { Prefer: 'return=minimal' }
+  );
+
+  // 3. Instant Supabase Realtime Broadcast -> sub-second song title update on all open radionexo.co tabs
+  await supabaseRequest('POST', '/realtime/v1/api/broadcast', {
+    messages: [
       {
-        method: 'PATCH',
-        timeout: 5000,
-        headers: {
-          'Content-Type': 'application/json',
-          'Content-Length': Buffer.byteLength(body),
-          apikey: SUPABASE_KEY,
-          Authorization: `Bearer ${SUPABASE_KEY}`,
-          Prefer: 'return=minimal',
+        topic: 'nexo_global_realtime',
+        event: 'station_state',
+        payload: {
+          current_song_title: cleanTitle,
+          current_song_artist: cleanArtist,
+          is_live: true,
+          updated_at: updatedAt,
         },
       },
-      (res) => {
-        res.resume();
-        resolve({ ok: res.statusCode >= 200 && res.statusCode < 300, supabase: true });
-      }
-    );
-    req.on('error', (err) => resolve({ ok: false, error: err.message }));
-    req.on('timeout', () => {
-      req.destroy();
-      resolve({ ok: false, error: 'timeout' });
-    });
-    req.write(body);
-    req.end();
+    ],
   });
+
+  return { ok: patchRes.ok, supabase: true };
 }
 
 function createWindow() {
