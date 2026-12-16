@@ -1,0 +1,12 @@
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('roninAPI', {
+  getConfig: () => ipcRenderer.invoke('app:getConfig'),
+  scanLibrary: (dirPath) => ipcRenderer.invoke('library:scan', dirPath),
+  pickFolder: () => ipcRenderer.invoke('library:pickFolder'),
+  getBridgeStatus: () => ipcRenderer.invoke('bridge:status'),
+  setBroadcastTarget: (target) => ipcRenderer.invoke('bridge:setTarget', target),
+  startBridge: () => ipcRenderer.invoke('bridge:start'),
+  updateNowPlaying: (title, artist) =>
+    ipcRenderer.invoke('radio:updateNowPlaying', { title, artist }),
+});

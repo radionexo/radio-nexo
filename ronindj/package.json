@@ -1,0 +1,14 @@
+{
+  "name": "ronindj",
+  "version": "1.0.0",
+  "description": "RoninDJ — Consola DJ Profesional exclusiva para Radio Nexo",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "author": "RoninDJ / Radio Nexo",
+  "license": "MIT",
+  "devDependencies": {
+    "electron": "^35.0.0"
+  }
+}

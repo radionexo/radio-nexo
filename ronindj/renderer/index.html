@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RoninDJ — Consola Profesional · Radio Nexo</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- TOP BROADCAST BAR -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-badge">R</div>
+      <div>
+        <div class="brand-title">RONINDJ</div>
+        <div class="brand-sub">Radio Nexo Pro Edition</div>
+      </div>
+    </div>
+
+    <div class="topbar-center">
+      <button id="btn-onair" class="btn-onair">
+        <span id="onair-dot">●</span>
+        <span id="onair-label">TRANSMITIR EN VIVO</span>
+      </button>
+
+      <div class="simulcast-group" title="Destino de transmisión en vivo">
+        <button class="sim-btn active" data-target="nexo">🎙️ Solo Nexo</button>
+        <button class="sim-btn" data-target="external" id="sim-ext-btn">📡 Solo Exodus</button>
+        <button class="sim-btn" data-target="both">🔥 Ambas</button>
+      </div>
+
+      <div id="pill-antenna" class="pill offline" title="Estado de la antena local (puerto 8000)">
+        <span>📡</span>
+        <span id="antenna-text">Antena Apagada</span>
+      </div>
+
+      <div id="pill-nowplaying" class="pill now-playing-pill" title="Título sincronizado en radionexo.co y Radio Exodus">
+        🎵 En espera...
+      </div>
+    </div>
+
+    <div style="display:flex; gap:6px; align-items:center;">
+      <button id="btn-midi-status" class="btn-icon" title="Controlador DJ USB (MIDI) y Audífonos (Cue)">
+        🎛️ Audio / MIDI
+      </button>
+    </div>
+  </header>
+
+  <!-- DUAL DECKS + CENTER PRO MIXER -->
+  <section class="console-grid">
+    <!-- DECK A -->
+    <div class="deck-card deck-a" id="deck-A">
+      <div class="deck-header">
+        <span class="deck-tag">DECK A</span>
+        <div class="track-meta">
+          <div class="track-title" id="title-A">Carga una canción desde la biblioteca</div>
+          <div class="track-artist" id="artist-A">RoninDJ · Radio Nexo</div>
+        </div>
+        <div class="bpm-box">
+          <div class="bpm-val" id="bpm-A">--- BPM</div>
+          <div class="time-val" id="time-A">00:00 / 00:00</div>
+        </div>
+      </div>
+
+      <div class="waveform-wrap" id="wave-wrap-A" title="Haz clic para saltar a cualquier punto">
+        <canvas class="waveform-canvas" id="wave-A"></canvas>
+      </div>
+
+      <div class="deck-body">
+        <div class="jog-wheel" id="jog-A" title="Arrastra para hacer nudge / scratch">
+          <div class="jog-marker"></div>
+          <div class="jog-center">A</div>
+        </div>
+
+        <div class="deck-controls">
+          <div class="transport-row">
+            <button class="t-btn" id="play-A">▶ PLAY</button>
+            <button class="t-btn" id="cue-A">CUE</button>
+            <button class="t-btn sync-btn" id="sync-A">SYNC</button>
+            <button class="t-btn" id="pfl-A" title="Pre-escucha en audífonos (Cue)">🎧</button>
+          </div>
+          <div class="pads-row">
+            <button class="pad-btn" data-deck="A" data-cue="0">HOT 1</button>
+            <button class="pad-btn" data-deck="A" data-cue="1">HOT 2</button>
+            <button class="pad-btn" data-deck="A" data-cue="2">HOT 3</button>
+            <button class="pad-btn" data-deck="A" data-cue="3">HOT 4</button>
+          </div>
+          <div class="loop-row">
+            <button class="loop-btn" data-deck="A" data-loop="1">1B</button>
+            <button class="loop-btn" data-deck="A" data-loop="2">2B</button>
+            <button class="loop-btn" data-deck="A" data-loop="4">4B</button>
+            <button class="loop-btn" data-deck="A" data-loop="8">8B</button>
+            <button class="loop-btn" data-deck="A" data-loop="16">16B</button>
+          </div>
+        </div>
+
+        <div class="pitch-col">
+          <label>PITCH</label>
+          <input type="range" class="pitch-slider" id="pitch-A" min="-12" max="12" step="0.1" value="0" />
+          <span class="pitch-val" id="pitch-val-A">0.0%</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- CENTER MIXER -->
+    <div class="mixer-card">
+      <div class="mixer-top">
+        <!-- Deck A EQ & Vol -->
+        <div class="eq-col">
+          <div class="knob-row"><span style="color:var(--deck-a)">HI</span><input type="range" id="eq-hi-A" min="-24" max="12" step="0.5" value="0" /></div>
+          <div class="knob-row"><span style="color:var(--deck-a)">MID</span><input type="range" id="eq-mid-A" min="-24" max="12" step="0.5" value="0" /></div>
+          <div class="knob-row"><span style="color:var(--deck-a)">LOW</span><input type="range" id="eq-low-A" min="-24" max="12" step="0.5" value="0" /></div>
+          <div class="knob-row"><span style="color:var(--gold)">FLT</span><input type="range" id="flt-A" min="-1" max="1" step="0.02" value="0" /></div>
+          <div class="knob-row"><span style="color:#fff">VOL</span><input type="range" id="vol-A" min="0" max="1.2" step="0.01" value="0.9" /></div>
+        </div>
+
+        <!-- Master VU + Master Vol -->
+        <div class="vu-center">
+          <div class="vu-bars">
+            <div class="vu-track" title="Deck A"><div class="vu-fill" id="vu-A"></div></div>
+            <div class="vu-track" title="Master"><div class="vu-fill" id="vu-M"></div></div>
+            <div class="vu-track" title="Deck B"><div class="vu-fill" id="vu-B"></div></div>
+          </div>
+          <div style="font-size:9px;color:var(--muted);font-weight:800;">MASTER</div>
+          <input type="range" id="vol-master" min="0" max="1.3" step="0.01" value="0.95" style="width:62px;accent-color:#fff;" />
+        </div>
+
+        <!-- Deck B EQ & Vol -->
+        <div class="eq-col">
+          <div class="knob-row"><span style="color:var(--deck-b)">HI</span><input type="range" id="eq-hi-B" min="-24" max="12" step="0.5" value="0" /></div>
+          <div class="knob-row"><span style="color:var(--deck-b)">MID</span><input type="range" id="eq-mid-B" min="-24" max="12" step="0.5" value="0" /></div>
+          <div class="knob-row"><span style="color:var(--deck-b)">LOW</span><input type="range" id="eq-low-B" min="-24" max="12" step="0.5" value="0" /></div>
+          <div class="knob-row"><span style="color:var(--gold)">FLT</span><input type="range" id="flt-B" min="-1" max="1" step="0.02" value="0" /></div>
+          <div class="knob-row"><span style="color:#fff">VOL</span><input type="range" id="vol-B" min="0" max="1.2" step="0.01" value="0.9" /></div>
+        </div>
+      </div>
+
+      <!-- MIC + AUTO-DUCKING TALKOVER -->
+      <div class="mic-strip">
+        <button id="btn-mic" class="mic-btn">🎙️ MIC</button>
+        <button id="btn-talkover" class="mic-btn" title="Baja la música automáticamente mientras hablas">TALKOVER</button>
+        <input type="range" id="vol-mic" min="0" max="1.5" step="0.05" value="1" style="flex:1;height:4px;accent-color:#fb7185;" title="Volumen Micrófono" />
+      </div>
+
+      <!-- 6-BUTTON FX SOUNDBOARD -->
+      <div class="fx-grid">
+        <button class="fx-btn" data-fx="airhorn">📯 Airhorn</button>
+        <button class="fx-btn" data-fx="applause">👏 Aplausos</button>
+        <button class="fx-btn" data-fx="riser">🚀 Subida</button>
+        <button class="fx-btn" data-fx="chime">🔔 Campana</button>
+        <button class="fx-btn" data-fx="boom">💥 Boom</button>
+        <button class="fx-btn" data-fx="jingle">✨ Jingle</button>
+      </div>
+
+      <!-- CROSSFADER -->
+      <div class="xfader-box">
+        <div class="xfader-labels">
+          <span style="color:var(--deck-a);cursor:pointer;" id="xf-snap-a">◀ DECK A</span>
+          <span style="color:var(--gold);cursor:pointer;" id="xf-snap-c">CENTRO</span>
+          <span style="color:var(--deck-b);cursor:pointer;" id="xf-snap-b">DECK B ▶</span>
+        </div>
+        <input type="range" class="xfader-slider" id="crossfader" min="-1" max="1" step="0.01" value="0" />
+      </div>
+    </div>
+
+    <!-- DECK B -->
+    <div class="deck-card deck-b" id="deck-B">
+      <div class="deck-header">
+        <span class="deck-tag">DECK B</span>
+        <div class="track-meta">
+          <div class="track-title" id="title-B">Carga una canción desde la biblioteca</div>
+          <div class="track-artist" id="artist-B">RoninDJ · Radio Nexo</div>
+        </div>
+        <div class="bpm-box">
+          <div class="bpm-val" id="bpm-B">--- BPM</div>
+          <div class="time-val" id="time-B">00:00 / 00:00</div>
+        </div>
+      </div>
+
+      <div class="waveform-wrap" id="wave-wrap-B" title="Haz clic para saltar a cualquier punto">
+        <canvas class="waveform-canvas" id="wave-B"></canvas>
+      </div>
+
+      <div class="deck-body">
+        <div class="jog-wheel" id="jog-B" title="Arrastra para hacer nudge / scratch">
+          <div class="jog-marker"></div>
+          <div class="jog-center">B</div>
+        </div>
+
+        <div class="deck-controls">
+          <div class="transport-row">
+            <button class="t-btn" id="play-B">▶ PLAY</button>
+            <button class="t-btn" id="cue-B">CUE</button>
+            <button class="t-btn sync-btn" id="sync-B">SYNC</button>
+            <button class="t-btn" id="pfl-B" title="Pre-escucha en audífonos (Cue)">🎧</button>
+          </div>
+          <div class="pads-row">
+            <button class="pad-btn" data-deck="B" data-cue="0">HOT 1</button>
+            <button class="pad-btn" data-deck="B" data-cue="1">HOT 2</button>
+            <button class="pad-btn" data-deck="B" data-cue="2">HOT 3</button>
+            <button class="pad-btn" data-deck="B" data-cue="3">HOT 4</button>
+          </div>
+          <div class="loop-row">
+            <button class="loop-btn" data-deck="B" data-loop="1">1B</button>
+            <button class="loop-btn" data-deck="B" data-loop="2">2B</button>
+            <button class="loop-btn" data-deck="B" data-loop="4">4B</button>
+            <button class="loop-btn" data-deck="B" data-loop="8">8B</button>
+            <button class="loop-btn" data-deck="B" data-loop="16">16B</button>
+          </div>
+        </div>
+
+        <div class="pitch-col">
+          <label>PITCH</label>
+          <input type="range" class="pitch-slider" id="pitch-B" min="-12" max="12" step="0.1" value="0" />
+          <span class="pitch-val" id="pitch-val-B">0.0%</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- MUSIC LIBRARY + AUTO-DJ QUEUE -->
+  <section class="library-section">
+    <!-- Folders -->
+    <div class="lib-panel">
+      <div class="lib-head">
+        <span>📁 Géneros</span>
+        <div style="display:flex;gap:4px;">
+          <button id="btn-pick-folder" class="load-btn" title="Cambiar carpeta de música">Abrir</button>
+          <button id="btn-rescan" class="load-btn" title="Actualizar lista">↻</button>
+        </div>
+      </div>
+      <div class="folder-list" id="folder-list"></div>
+    </div>
+
+    <!-- Track Browser -->
+    <div class="lib-panel">
+      <div class="lib-head">
+        <span id="lib-count">🎵 Biblioteca (0)</span>
+        <input type="text" id="search-input" class="search-input" placeholder="Buscar canción, artista o género..." />
+      </div>
+      <div class="track-table-wrap" id="track-list"></div>
+    </div>
+
+    <!-- Auto-DJ Queue -->
+    <div class="lib-panel">
+      <div class="lib-head">
+        <span>🤖 Auto-DJ / Cola</span>
+        <button id="btn-autodj" class="load-btn">OFF</button>
+      </div>
+      <div class="autodj-controls">
+        <span style="font-size:10px;color:var(--muted);">Mezcla:</span>
+        <select id="autodj-sec" style="background:#090a0d;color:#fff;border:1px solid var(--border);border-radius:6px;padding:3px 6px;font-size:11px;">
+          <option value="4">4 seg</option>
+          <option value="8" selected>8 seg</option>
+          <option value="12">12 seg</option>
+        </select>
+        <button id="btn-mix-now" class="load-btn q" style="margin-left:auto;">Mezclar ya ⏭</button>
+      </div>
+      <div class="queue-list" id="queue-list"></div>
+    </div>
+  </section>
+
+  <!-- AUDIO / HEADPHONES CUE / MIDI SETTINGS MODAL -->
+  <div class="modal-backdrop" id="settings-modal">
+    <div class="modal-card">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <h3 style="color:var(--gold);font-size:15px;">🎛️ Audio, Audífonos (Cue) y Controlador MIDI</h3>
+        <button id="btn-close-modal" class="btn-icon">✕</button>
+      </div>
+
+      <div class="modal-field">
+        <label>🎙️ Entrada de Micrófono / Consola</label>
+        <select id="select-mic"></select>
+      </div>
+
+      <div class="modal-field">
+        <label>🎧 Salida de Pre-escucha (Audífonos Cue / PFL)</label>
+        <select id="select-cue-out"></select>
+      </div>
+
+      <div class="modal-field">
+        <label>🎹 Controlador DJ USB (Web MIDI)</label>
+        <div id="midi-device-list" style="font-size:11px;color:var(--muted);padding:6px 8px;background:#090a0d;border-radius:8px;">
+          Buscando controladores MIDI USB...
+        </div>
+      </div>
+
+      <div class="modal-field">
+        <label>⚡ MIDI Learn (Haz clic en una función y mueve el botón/fader en tu controlador)</label>
+        <div class="midi-learn-grid">
+          <button class="load-btn" data-learn="playA">Play A</button>
+          <button class="load-btn" data-learn="playB">Play B</button>
+          <button class="load-btn" data-learn="crossfader">Crossfader</button>
+          <button class="load-btn" data-learn="volA">Vol A</button>
+          <button class="load-btn" data-learn="volB">Vol B</button>
+          <button class="load-btn" data-learn="pitchA">Pitch A</button>
+          <button class="load-btn" data-learn="pitchB">Pitch B</button>
+          <button class="load-btn" data-learn="syncA">Sync A</button>
+          <button class="load-btn" data-learn="talkover">Talkover</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script src="engine.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

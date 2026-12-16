@@ -1,0 +1,592 @@
+/**
+ * RoninDJ UI Controller — Connects Decks, Waveforms, Library, Auto-DJ, MIDI & Radio Nexo Broadcast
+ */
+(async function initRoninDJ() {
+  const engine = window.roninEngine;
+  const api = window.roninAPI;
+
+  let config = await api.getConfig();
+  let currentMusicDir = localStorage.getItem('ronindj_music_dir') || config.defaultMusicDir;
+  let allTracks = [];
+  let folders = [];
+  let selectedFolder = 'TODAS';
+  let searchQuery = '';
+  let selectedMicId = '';
+
+  const jogAngle = { A: 0, B: 0 };
+
+  // Toast helper
+  const toastEl = document.getElementById('toast');
+  let toastTimer = null;
+  function showToast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2800);
+  }
+  engine.on('toast', showToast);
+
+  function fmtTime(sec) {
+    if (!Number.isFinite(sec) || sec < 0) return '00:00';
+    const m = Math.floor(sec / 60);
+    const s = Math.floor(sec % 60);
+    return `${m < 10 ? '0' : ''}${m}:${s < 10 ? '0' : ''}${s}`;
+  }
+
+  // =========================================================================
+  // 1. LIBRARY LOADING & RENDERING
+  // =========================================================================
+  async function loadLibrary(dir) {
+    const res = await api.scanLibrary(dir);
+    allTracks = res.tracks || [];
+    folders = res.folders || [];
+    renderFolders();
+    renderTracks();
+  }
+
+  function renderFolders() {
+    const el = document.getElementById('folder-list');
+    const items = [{ name: 'TODAS', count: allTracks.length }, ...folders];
+    el.innerHTML = items
+      .map(
+        (f) => `
+      <button class="folder-item ${selectedFolder === f.name ? 'active' : ''}" data-folder="${escapeHtml(f.name)}">
+        <span>${f.name === 'TODAS' ? '📀 Todas las canciones' : '📁 ' + escapeHtml(f.name.replace(/_/g, ' '))}</span>
+        <span class="folder-count">${f.count}</span>
+      </button>`
+      )
+      .join('');
+
+    el.querySelectorAll('.folder-item').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        selectedFolder = btn.dataset.folder;
+        renderFolders();
+        renderTracks();
+      });
+    });
+  }
+
+  function getFilteredTracks() {
+    const q = searchQuery.trim().toLowerCase();
+    return allTracks.filter((t) => {
+      if (selectedFolder !== 'TODAS' && t.genre !== selectedFolder) return false;
+      if (!q) return true;
+      return (
+        t.title.toLowerCase().includes(q) ||
+        t.artist.toLowerCase().includes(q) ||
+        t.genre.toLowerCase().includes(q)
+      );
+    });
+  }
+
+  function renderTracks() {
+    const list = getFilteredTracks();
+    document.getElementById('lib-count').textContent = `🎵 Biblioteca (${list.length})`;
+    const container = document.getElementById('track-list');
+
+    container.innerHTML = list
+      .slice(0, 300)
+      .map(
+        (t) => `
+      <div class="track-row" data-id="${t.id}">
+        <div class="t-name" title="${escapeHtml(t.fileName)}">${escapeHtml(t.title)}</div>
+        <div class="t-art">${escapeHtml(t.artist)}</div>
+        <div class="t-gen">${escapeHtml(t.genre.replace(/_/g, ' '))}</div>
+        <div class="load-btns">
+          <button class="load-btn a" data-load="A" data-id="${t.id}">A</button>
+          <button class="load-btn b" data-load="B" data-id="${t.id}">B</button>
+          <button class="load-btn q" data-queue="${t.id}" title="Agregar a cola Auto-DJ">+Cola</button>
+        </div>
+      </div>`
+      )
+      .join('');
+
+    container.querySelectorAll('[data-load]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const trk = allTracks.find((x) => x.id === btn.dataset.id);
+        if (trk) engine.getDeck(btn.dataset.load).loadTrack(trk);
+      });
+    });
+
+    container.querySelectorAll('[data-queue]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const trk = allTracks.find((x) => x.id === btn.dataset.queue);
+        if (trk) {
+          engine.addToQueue(trk);
+          showToast(`+ Cola Auto-DJ: ${trk.title}`);
+        }
+      });
+    });
+
+    container.querySelectorAll('.track-row').forEach((row) => {
+      row.addEventListener('dblclick', () => {
+        const trk = allTracks.find((x) => x.id === row.dataset.id);
+        if (!trk) return;
+        const targetDeck = !engine.deckA.isPlaying ? engine.deckA : !engine.deckB.isPlaying ? engine.deckB : engine.deckA;
+        targetDeck.loadTrack(trk);
+        showToast(`Cargado en Deck ${targetDeck.id}: ${trk.title}`);
+      });
+    });
+  }
+
+  document.getElementById('search-input').addEventListener('input', (e) => {
+    searchQuery = e.target.value;
+    renderTracks();
+  });
+
+  document.getElementById('btn-rescan').addEventListener('click', () => {
+    loadLibrary(currentMusicDir);
+    showToast('Biblioteca actualizada');
+  });
+
+  document.getElementById('btn-pick-folder').addEventListener('click', async () => {
+    const picked = await api.pickFolder();
+    if (picked) {
+      currentMusicDir = picked;
+      localStorage.setItem('ronindj_music_dir', picked);
+      selectedFolder = 'TODAS';
+      await loadLibrary(picked);
+      showToast(`Carpeta cargada: ${picked}`);
+    }
+  });
+
+  // =========================================================================
+  // 2. DECK BINDINGS (A & B)
+  // =========================================================================
+  ['A', 'B'].forEach((id) => {
+    const deck = engine.getDeck(id);
+
+    document.getElementById(`play-${id}`).addEventListener('click', () => deck.togglePlay());
+    document.getElementById(`cue-${id}`).addEventListener('click', () => deck.cue());
+    document.getElementById(`sync-${id}`).addEventListener('click', () => {
+      engine.syncDeck(id);
+      document.getElementById(`pitch-${id}`).value = deck.pitchPercent.toFixed(1);
+      document.getElementById(`pitch-val-${id}`).textContent = `${deck.pitchPercent >= 0 ? '+' : ''}${deck.pitchPercent.toFixed(1)}%`;
+      showToast(`Deck ${id} sincronizado (${Math.round(deck.effectiveBpm)} BPM)`);
+    });
+
+    document.getElementById(`pfl-${id}`).addEventListener('click', () => {
+      deck.setPfl(!deck.pflActive);
+    });
+
+    // Pitch slider
+    const pitchEl = document.getElementById(`pitch-${id}`);
+    pitchEl.addEventListener('input', (e) => {
+      const val = parseFloat(e.target.value);
+      deck.setPitch(val);
+      document.getElementById(`pitch-val-${id}`).textContent = `${val >= 0 ? '+' : ''}${val.toFixed(1)}%`;
+    });
+    pitchEl.addEventListener('dblclick', () => {
+      pitchEl.value = 0;
+      deck.setPitch(0);
+      document.getElementById(`pitch-val-${id}`).textContent = '0.0%';
+    });
+
+    // EQ & Filter & Volume
+    ['hi', 'mid', 'low'].forEach((band) => {
+      const bandName = band === 'hi' ? 'high' : band;
+      const el = document.getElementById(`eq-${band}-${id}`);
+      el.addEventListener('input', (e) => deck.setEq(bandName, parseFloat(e.target.value)));
+      el.addEventListener('dblclick', () => {
+        el.value = 0;
+        deck.setEq(bandName, 0);
+      });
+    });
+
+    const fltEl = document.getElementById(`flt-${id}`);
+    fltEl.addEventListener('input', (e) => deck.setFilter(parseFloat(e.target.value)));
+    fltEl.addEventListener('dblclick', () => {
+      fltEl.value = 0;
+      deck.setFilter(0);
+    });
+
+    document.getElementById(`vol-${id}`).addEventListener('input', (e) => {
+      deck.setVolume(parseFloat(e.target.value));
+    });
+
+    // Hot Cues (left click = set/jump, right click = clear)
+    document.querySelectorAll(`.pad-btn[data-deck="${id}"]`).forEach((btn) => {
+      const idx = parseInt(btn.dataset.cue, 10);
+      btn.addEventListener('click', () => deck.triggerHotCue(idx));
+      btn.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        deck.clearHotCue(idx);
+      });
+    });
+
+    // Auto-Loops
+    document.querySelectorAll(`.loop-btn[data-deck="${id}"]`).forEach((btn) => {
+      const beats = parseInt(btn.dataset.loop, 10);
+      btn.addEventListener('click', () => deck.toggleLoop(beats));
+    });
+
+    // Waveform click-to-seek
+    const wrap = document.getElementById(`wave-wrap-${id}`);
+    wrap.addEventListener('click', (e) => {
+      if (!deck.duration) return;
+      const rect = wrap.getBoundingClientRect();
+      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+      deck.seek(ratio * deck.duration);
+    });
+
+    // Jog wheel drag nudge/scratch
+    const jog = document.getElementById(`jog-${id}`);
+    let dragging = false;
+    let lastX = 0;
+    jog.addEventListener('mousedown', (e) => {
+      dragging = true;
+      lastX = e.clientX;
+    });
+    window.addEventListener('mousemove', (e) => {
+      if (!dragging) return;
+      const dx = e.clientX - lastX;
+      lastX = e.clientX;
+      deck.nudge(dx * 0.04);
+      jogAngle[id] += dx * 2;
+    });
+    window.addEventListener('mouseup', () => {
+      dragging = false;
+    });
+  });
+
+  function refreshDeckUI(id) {
+    const deck = engine.getDeck(id);
+    if (deck.track) {
+      document.getElementById(`title-${id}`).textContent = deck.track.title;
+      document.getElementById(`artist-${id}`).textContent = deck.track.artist;
+    }
+    document.getElementById(`bpm-${id}`).textContent = deck.track
+      ? `${Math.round(deck.effectiveBpm)} BPM`
+      : '--- BPM';
+
+    const playBtn = document.getElementById(`play-${id}`);
+    playBtn.textContent = deck.isPlaying ? '⏸ PAUSE' : '▶ PLAY';
+    playBtn.classList.toggle('play-active', deck.isPlaying);
+
+    document.getElementById(`jog-${id}`).classList.toggle('playing', deck.isPlaying);
+    document.getElementById(`pfl-${id}`).classList.toggle('pfl-active', deck.pflActive);
+
+    document.querySelectorAll(`.pad-btn[data-deck="${id}"]`).forEach((btn) => {
+      const idx = parseInt(btn.dataset.cue, 10);
+      btn.classList.toggle('set', deck.hotCues[idx] !== null);
+    });
+
+    document.querySelectorAll(`.loop-btn[data-deck="${id}"]`).forEach((btn) => {
+      const beats = parseInt(btn.dataset.loop, 10);
+      btn.classList.toggle('active', deck.loop.active && deck.loop.beats === beats);
+    });
+  }
+
+  engine.on('deckLoaded', ({ deckId }) => refreshDeckUI(deckId));
+  engine.on('deckAnalyzed', ({ deckId }) => refreshDeckUI(deckId));
+  engine.on('deckState', ({ deckId }) => refreshDeckUI(deckId));
+
+  // =========================================================================
+  // 3. MIXER, MIC, FX & CROSSFADER
+  // =========================================================================
+  const xfEl = document.getElementById('crossfader');
+  xfEl.addEventListener('input', (e) => engine.setCrossfader(parseFloat(e.target.value)));
+  document.getElementById('xf-snap-a').addEventListener('click', () => {
+    xfEl.value = -1;
+    engine.setCrossfader(-1);
+  });
+  document.getElementById('xf-snap-c').addEventListener('click', () => {
+    xfEl.value = 0;
+    engine.setCrossfader(0);
+  });
+  document.getElementById('xf-snap-b').addEventListener('click', () => {
+    xfEl.value = 1;
+    engine.setCrossfader(1);
+  });
+  engine.on('crossfader', (val) => {
+    xfEl.value = val;
+  });
+
+  document.getElementById('vol-master').addEventListener('input', (e) => {
+    engine.setMasterVolume(parseFloat(e.target.value));
+  });
+
+  document.getElementById('btn-mic').addEventListener('click', () => engine.toggleMic(selectedMicId));
+  document.getElementById('btn-talkover').addEventListener('click', () => {
+    engine.setTalkover(!engine.talkoverActive);
+  });
+  document.getElementById('vol-mic').addEventListener('input', (e) => {
+    engine.setMicVolume(parseFloat(e.target.value));
+  });
+  engine.on('micState', ({ active, talkover }) => {
+    document.getElementById('btn-mic').classList.toggle('active', active);
+    document.getElementById('btn-talkover').classList.toggle('talk-active', talkover);
+  });
+
+  document.querySelectorAll('.fx-btn').forEach((btn) => {
+    btn.addEventListener('click', () => engine.playFx(btn.dataset.fx));
+  });
+
+  // =========================================================================
+  // 4. AUTO-DJ QUEUE
+  // =========================================================================
+  function renderQueue(queue) {
+    const el = document.getElementById('queue-list');
+    if (!queue.length) {
+      el.innerHTML = `<div style="padding:16px;text-align:center;font-size:11px;color:var(--muted);">Agrega canciones con <strong>+Cola</strong> para usar Auto-DJ</div>`;
+      return;
+    }
+    el.innerHTML = queue
+      .map(
+        (t, idx) => `
+      <div class="queue-item">
+        <span>${idx + 1}. ${escapeHtml(t.title)} — <em style="color:var(--muted)">${escapeHtml(t.artist)}</em></span>
+        <button class="queue-del" data-rm="${idx}">✕</button>
+      </div>`
+      )
+      .join('');
+    el.querySelectorAll('.queue-del').forEach((btn) => {
+      btn.addEventListener('click', () => engine.removeFromQueue(parseInt(btn.dataset.rm, 10)));
+    });
+  }
+  renderQueue([]);
+  engine.on('queueChanged', renderQueue);
+
+  const btnAutoDj = document.getElementById('btn-autodj');
+  btnAutoDj.addEventListener('click', () => engine.setAutoDj(!engine.autoDjEnabled));
+  engine.on('autoDjState', ({ enabled }) => {
+    btnAutoDj.textContent = enabled ? 'ON' : 'OFF';
+    btnAutoDj.style.background = enabled ? '#10b981' : '';
+    btnAutoDj.style.color = enabled ? '#051b11' : '';
+  });
+
+  document.getElementById('autodj-sec').addEventListener('change', (e) => {
+    engine.autoDjCrossfadeSec = parseInt(e.target.value, 10) || 8;
+  });
+
+  document.getElementById('btn-mix-now').addEventListener('click', () => {
+    if (!engine.autoDjQueue.length) {
+      showToast('Agrega al menos 1 canción a la cola');
+      return;
+    }
+    if (engine.deckA.isPlaying) engine.triggerAutoMix(engine.deckA, engine.deckB);
+    else if (engine.deckB.isPlaying) engine.triggerAutoMix(engine.deckB, engine.deckA);
+    else {
+      const next = engine.autoDjQueue.shift();
+      renderQueue(engine.autoDjQueue);
+      engine.deckA.loadTrack(next).then(() => engine.deckA.play());
+    }
+  });
+
+  // =========================================================================
+  // 5. LIVE BROADCAST (RADIO NEXO + RADIO EXODUS)
+  // =========================================================================
+  const btnOnAir = document.getElementById('btn-onair');
+  btnOnAir.addEventListener('click', () => {
+    if (engine.isBroadcasting) engine.stopBroadcast();
+    else engine.startBroadcast();
+  });
+
+  engine.on('broadcastState', ({ active }) => {
+    btnOnAir.classList.toggle('live', active);
+    document.getElementById('onair-label').textContent = active ? 'AL AIRE · DETENER' : 'TRANSMITIR EN VIVO';
+  });
+
+  engine.on('nowPlayingSynced', (track) => {
+    document.getElementById('pill-nowplaying').textContent = `🎵 ${track.title} — ${track.artist}`;
+  });
+
+  document.getElementById('sim-ext-btn').textContent = `📡 Solo ${config.externalRadioName}`;
+
+  const simBtns = document.querySelectorAll('.sim-btn');
+  function updateSimButtons(target) {
+    simBtns.forEach((b) => {
+      b.classList.remove('active', 'active-ext', 'active-both');
+      if (b.dataset.target === target) {
+        if (target === 'external') b.classList.add('active-ext');
+        else if (target === 'both') b.classList.add('active-both');
+        else b.classList.add('active');
+      }
+    });
+  }
+
+  simBtns.forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const target = btn.dataset.target;
+      const res = await api.setBroadcastTarget(target);
+      if (res.ok) {
+        updateSimButtons(target);
+        showToast(
+          target === 'nexo'
+            ? 'Destino: Solo Radio Nexo'
+            : target === 'external'
+            ? `Destino: Solo ${config.externalRadioName}`
+            : `Destino: Radio Nexo + ${config.externalRadioName}`
+        );
+      } else {
+        showToast('Enciende la antena primero para cambiar destino');
+      }
+    });
+  });
+
+  async function pollBridge() {
+    const res = await api.getBridgeStatus();
+    const pill = document.getElementById('pill-antenna');
+    const txt = document.getElementById('antenna-text');
+    if (res.ok && res.data && res.data.status === 'online') {
+      pill.classList.remove('offline');
+      pill.classList.add('online');
+      txt.textContent = `Antena Online (${res.data.bitrate || 128}k)`;
+      if (res.data.broadcastTarget) updateSimButtons(res.data.broadcastTarget);
+    } else {
+      pill.classList.remove('online');
+      pill.classList.add('offline');
+      txt.textContent = 'Antena Apagada';
+    }
+  }
+  pollBridge();
+  setInterval(pollBridge, 4000);
+
+  // =========================================================================
+  // 6. AUDIO DEVICES, HEADPHONES CUE & MIDI SETTINGS MODAL
+  // =========================================================================
+  const modal = document.getElementById('settings-modal');
+  document.getElementById('btn-midi-status').addEventListener('click', async () => {
+    modal.classList.add('open');
+    await populateAudioDevices();
+  });
+  document.getElementById('btn-close-modal').addEventListener('click', () => {
+    engine.midiLearnAction = null;
+    modal.classList.remove('open');
+  });
+
+  async function populateAudioDevices() {
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const mics = devices.filter((d) => d.kind === 'audioinput');
+      const outs = devices.filter((d) => d.kind === 'audiooutput');
+
+      const micSel = document.getElementById('select-mic');
+      micSel.innerHTML = mics
+        .map((m) => `<option value="${m.deviceId}">${escapeHtml(m.label || 'Micrófono ' + m.deviceId.slice(0, 6))}</option>`)
+        .join('');
+      micSel.onchange = () => {
+        selectedMicId = micSel.value;
+      };
+
+      const cueSel = document.getElementById('select-cue-out');
+      cueSel.innerHTML = outs
+        .map((o) => `<option value="${o.deviceId}">${escapeHtml(o.label || 'Salida ' + o.deviceId.slice(0, 6))}</option>`)
+        .join('');
+      cueSel.onchange = async () => {
+        const ok = await engine.setCueOutputDevice(cueSel.value);
+        showToast(ok ? 'Salida de audífonos (Cue) actualizada' : 'No se pudo cambiar salida Cue');
+      };
+    } catch {}
+  }
+
+  engine.on('midiDevices', (names) => {
+    document.getElementById('midi-device-list').textContent = names.length
+      ? `✅ Conectado: ${names.join(', ')}`
+      : 'Ningún controlador MIDI USB conectado (conecta tu Pioneer/Numark/Hercules para activarlo).';
+  });
+  engine.on('midiLearned', ({ action }) => {
+    showToast(`🎹 MIDI asignado correctamente a: ${action}`);
+  });
+  engine.initMidi();
+
+  document.querySelectorAll('[data-learn]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      engine.midiLearnAction = btn.dataset.learn;
+      showToast(`Mueve un botón o fader en tu controlador MIDI para "${btn.textContent}"...`);
+    });
+  });
+
+  // =========================================================================
+  // 7. ANIMATION LOOP: WAVEFORMS, JOG WHEELS, TIME & VU METERS (60fps)
+  // =========================================================================
+  function drawWaveform(deck, canvas, color) {
+    const rect = canvas.parentElement.getBoundingClientRect();
+    if (canvas.width !== Math.floor(rect.width) || canvas.height !== Math.floor(rect.height)) {
+      canvas.width = Math.max(100, Math.floor(rect.width));
+      canvas.height = Math.max(40, Math.floor(rect.height));
+    }
+    const ctx = canvas.getContext('2d');
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+
+    // Loop highlight
+    if (deck.loop.active && deck.duration > 0) {
+      const lx1 = (deck.loop.start / deck.duration) * w;
+      const lx2 = (deck.loop.end / deck.duration) * w;
+      ctx.fillStyle = 'rgba(14, 165, 233, 0.25)';
+      ctx.fillRect(lx1, 0, Math.max(2, lx2 - lx1), h);
+    }
+
+    const progress = deck.duration > 0 ? deck.currentTime / deck.duration : 0;
+    const peaks = deck.peaks;
+
+    if (peaks && peaks.length) {
+      const barW = w / peaks.length;
+      const mid = h / 2;
+      for (let i = 0; i < peaks.length; i++) {
+        const amp = Math.max(2, peaks[i] * (h * 0.44));
+        const x = i * barW;
+        ctx.fillStyle = i / peaks.length <= progress ? color : 'rgba(255,255,255,0.22)';
+        ctx.fillRect(x, mid - amp, Math.max(1, barW - 0.6), amp * 2);
+      }
+    } else {
+      ctx.fillStyle = 'rgba(255,255,255,0.08)';
+      ctx.fillRect(0, h / 2 - 1, w, 2);
+    }
+
+    // Hot Cue markers
+    if (deck.duration > 0) {
+      deck.hotCues.forEach((c) => {
+        if (c === null) return;
+        const cx = (c / deck.duration) * w;
+        ctx.fillStyle = '#e5b45f';
+        ctx.fillRect(cx - 1, 0, 2, h);
+      });
+    }
+
+    // Playhead
+    const px = progress * w;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(px - 1, 0, 2, h);
+  }
+
+  const canvasA = document.getElementById('wave-A');
+  const canvasB = document.getElementById('wave-B');
+  const jogAEl = document.getElementById('jog-A');
+  const jogBEl = document.getElementById('jog-B');
+
+  function animate() {
+    drawWaveform(engine.deckA, canvasA, '#38bdf8');
+    drawWaveform(engine.deckB, canvasB, '#f43f5e');
+
+    document.getElementById('time-A').textContent = `${fmtTime(engine.deckA.currentTime)} / ${fmtTime(engine.deckA.duration)}`;
+    document.getElementById('time-B').textContent = `${fmtTime(engine.deckB.currentTime)} / ${fmtTime(engine.deckB.duration)}`;
+
+    if (engine.deckA.isPlaying) jogAngle.A = (jogAngle.A + 1.8 * engine.deckA.audio.playbackRate) % 360;
+    if (engine.deckB.isPlaying) jogAngle.B = (jogAngle.B + 1.8 * engine.deckB.audio.playbackRate) % 360;
+    jogAEl.style.transform = `rotate(${jogAngle.A}deg)`;
+    jogBEl.style.transform = `rotate(${jogAngle.B}deg)`;
+
+    document.getElementById('vu-A').style.height = `${engine.deckA.getVuLevel()}%`;
+    document.getElementById('vu-B').style.height = `${engine.deckB.getVuLevel()}%`;
+    document.getElementById('vu-M').style.height = `${engine.getMasterVu()}%`;
+
+    requestAnimationFrame(animate);
+  }
+  requestAnimationFrame(animate);
+
+  // Initial library scan
+  await loadLibrary(currentMusicDir);
+
+  function escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+})();
