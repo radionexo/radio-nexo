@@ -1097,6 +1097,24 @@
       ctx.drawImage(waveCache[deck.id].played, 0, 0, px, h, 0, 0, px, h);
     }
 
+    // Visual Auto-Silence Trim overlays (leading & trailing dead-air markers)
+    if (deck.duration > 0) {
+      if (deck.trimStart > 0.25) {
+        const sx = (deck.trimStart / deck.duration) * w;
+        ctx.fillStyle = 'rgba(244, 63, 94, 0.22)';
+        ctx.fillRect(0, 0, sx, h);
+        ctx.fillStyle = '#fb7185';
+        ctx.fillRect(sx - 1, 0, 1.5, h);
+      }
+      if (deck.trimEnd > 0 && deck.trimEnd < deck.duration - 0.5) {
+        const ex = (deck.trimEnd / deck.duration) * w;
+        ctx.fillStyle = 'rgba(244, 63, 94, 0.22)';
+        ctx.fillRect(ex, 0, w - ex, h);
+        ctx.fillStyle = '#fb7185';
+        ctx.fillRect(ex, 0, 1.5, h);
+      }
+    }
+
     // Hot Cue markers
     if (deck.duration > 0) {
       deck.hotCues.forEach((c) => {

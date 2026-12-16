@@ -9,6 +9,8 @@ class RoninDeck {
     this.track = null;
     this.bpm = 120;
     this.peaks = null;
+    this.trimStart = 0; // Auto-detected end of leading silence (seconds)
+    this.trimEnd = 0;   // Auto-detected start of trailing silence (seconds)
     this.pitchPercent = 0; // -12 to +12
     this.cuePoint = 0;
     this.hotCues = [null, null, null, null];
@@ -116,25 +118,41 @@ class RoninDeck {
     this.track = track;
     this.peaks = null;
     this.bpm = 120;
+    this.trimStart = 0;
+    this.trimEnd = 0;
     this.cuePoint = 0;
     this.hotCues = [null, null, null, null];
     this.loop = { active: false, start: 0, end: 0, beats: 0 };
     this.setPitch(0);
 
+    // Apply cached BPM & silence trim immediately if analyzed before
+    const cachedMeta = this.engine.getCachedTrackMeta(track.fileName);
+    if (cachedMeta) {
+      if (cachedMeta.bpm) this.bpm = cachedMeta.bpm;
+      if (Number.isFinite(cachedMeta.trimStart)) {
+        this.trimStart = cachedMeta.trimStart;
+        this.cuePoint = cachedMeta.trimStart;
+      }
+      if (Number.isFinite(cachedMeta.trimEnd)) {
+        this.trimEnd = cachedMeta.trimEnd;
+      }
+    }
+
     this.audio.src = track.url;
     this.audio.load();
     this.engine.emit('deckLoaded', { deckId: this.id, track });
 
-    // Decode waveform peaks + estimate BPM asynchronously in background (with BPM cache)
+    // Decode waveform peaks + estimate BPM + detect intro/outro silence in background
     this.analyzeAudio(track.url, track.fileName);
   }
 
   async analyzeAudio(url, cacheKey) {
     try {
-      // Instant cached BPM if analyzed before
-      const cachedBpm = this.engine.getCachedBpm(cacheKey);
-      if (cachedBpm) {
-        this.bpm = cachedBpm;
+      const cachedMeta = this.engine.getCachedTrackMeta(cacheKey);
+      if (cachedMeta && cachedMeta.bpm) {
+        this.bpm = cachedMeta.bpm;
+        this.trimStart = cachedMeta.trimStart || 0;
+        this.trimEnd = cachedMeta.trimEnd || 0;
         this.engine.emit('deckAnalyzed', { deckId: this.id, bpm: this.bpm, peaks: this.peaks });
       }
 
@@ -161,14 +179,34 @@ class RoninDeck {
       }
       this.peaks = peaks;
 
-      // 2. Fast energy-envelope BPM estimation (skip if already cached)
-      if (!cachedBpm) {
-        this.bpm = estimateBpm(audioBuf);
-        this.engine.setCachedBpm(cacheKey, this.bpm);
+      // 2. Detect leading & trailing silence bounds (Auto Cue-In & Auto Cue-Out)
+      if (!cachedMeta || !cachedMeta.trimEnd) {
+        const { trimStart, trimEnd } = detectSilenceBounds(audioBuf);
+        this.trimStart = trimStart;
+        this.trimEnd = trimEnd;
+        if (this.cuePoint === 0 && trimStart > 0.3) {
+          this.cuePoint = trimStart;
+        }
+        // If song just started playing inside leading silence, jump straight to audio!
+        if (this.isPlaying && this.currentTime < trimStart && trimStart < 15) {
+          this.seek(trimStart);
+        }
       }
+
+      // 3. Fast energy-envelope BPM estimation (skip if already cached)
+      if (!cachedMeta || !cachedMeta.bpm) {
+        this.bpm = estimateBpm(audioBuf);
+      }
+
+      this.engine.setCachedTrackMeta(cacheKey, {
+        bpm: this.bpm,
+        trimStart: this.trimStart,
+        trimEnd: this.trimEnd,
+      });
+
       this.engine.emit('deckAnalyzed', { deckId: this.id, bpm: this.bpm, peaks: this.peaks });
     } catch (err) {
-      console.warn(`[Deck ${this.id}] Waveform/BPM analysis skipped:`, err.message);
+      console.warn(`[Deck ${this.id}] Waveform/BPM/Silence analysis skipped:`, err.message);
     }
   }
 
@@ -305,6 +343,60 @@ class RoninDeck {
   }
 }
 
+// Detect leading & trailing silence in an AudioBuffer (50ms RMS windows)
+// Returns { trimStart, trimEnd } in seconds so Auto-DJ never leaves dead air!
+function detectSilenceBounds(audioBuffer) {
+  try {
+    const sr = audioBuffer.sampleRate;
+    const dur = audioBuffer.duration;
+    const ch = audioBuffer.getChannelData(0);
+    const winSize = Math.max(1, Math.floor(sr * 0.05)); // 50ms
+    const totalWins = Math.floor(ch.length / winSize);
+    if (totalWins < 40) return { trimStart: 0, trimEnd: dur };
+
+    const calcRms = (winIdx) => {
+      const base = winIdx * winSize;
+      let sum = 0;
+      const step = 4;
+      const count = Math.max(1, Math.floor(winSize / step));
+      for (let j = 0; j < winSize; j += step) {
+        const s = ch[base + j] || 0;
+        sum += s * s;
+      }
+      return Math.sqrt(sum / count);
+    };
+
+    // Leading silence: find first window above -36dB (~0.015), max skip 25s
+    const maxStartWin = Math.min(totalWins - 10, Math.floor(25 / 0.05));
+    let startWin = 0;
+    for (let w = 0; w < maxStartWin; w++) {
+      if (calcRms(w) > 0.015) {
+        startWin = w;
+        break;
+      }
+    }
+    const trimStart = Math.max(0, startWin * 0.05 - 0.12);
+
+    // Trailing silence: scan backwards from end, find last window above -30dB (~0.03), max trim 35s
+    const minEndWin = Math.max(startWin + 20, totalWins - Math.floor(35 / 0.05));
+    let endWin = totalWins - 1;
+    for (let w = totalWins - 1; w >= minEndWin; w--) {
+      if (calcRms(w) > 0.03) {
+        endWin = w;
+        break;
+      }
+    }
+    const trimEnd = Math.min(dur, (endWin + 1) * 0.05 + 0.25);
+
+    return {
+      trimStart: trimStart > 0.25 ? Number(trimStart.toFixed(2)) : 0,
+      trimEnd: trimEnd < dur - 0.4 ? Number(trimEnd.toFixed(2)) : dur,
+    };
+  } catch {
+    return { trimStart: 0, trimEnd: audioBuffer.duration || 0 };
+  }
+}
+
 // Lightweight autocorrelation BPM detector (returns integer BPM in 72–160 range)
 function estimateBpm(audioBuffer) {
   try {
@@ -422,21 +514,21 @@ class RoninDJEngine {
 
   loadBpmCache() {
     try {
-      return JSON.parse(localStorage.getItem('ronindj_bpm_cache_v1') || '{}');
+      return JSON.parse(localStorage.getItem('ronindj_track_meta_v2') || '{}');
     } catch {
       return {};
     }
   }
 
-  getCachedBpm(key) {
+  getCachedTrackMeta(key) {
     return key ? this.bpmCache[key] || null : null;
   }
 
-  setCachedBpm(key, bpm) {
-    if (!key || !bpm) return;
-    this.bpmCache[key] = bpm;
+  setCachedTrackMeta(key, meta) {
+    if (!key || !meta) return;
+    this.bpmCache[key] = meta;
     try {
-      localStorage.setItem('ronindj_bpm_cache_v1', JSON.stringify(this.bpmCache));
+      localStorage.setItem('ronindj_track_meta_v2', JSON.stringify(this.bpmCache));
     } catch {}
   }
 
@@ -1057,6 +1149,17 @@ class RoninDJEngine {
     }
 
     await toDeck.loadTrack(nextTrack);
+    // Auto Cue-In: skip leading silence immediately before starting crossfade!
+    if (toDeck.trimStart > 0.25) {
+      const waitMeta = () =>
+        new Promise((r) => {
+          if (toDeck.duration > 0) return r();
+          toDeck.audio.addEventListener('loadedmetadata', r, { once: true });
+          setTimeout(r, 400);
+        });
+      await waitMeta();
+      toDeck.seek(toDeck.trimStart);
+    }
     await toDeck.play();
 
     const startX = this.crossfader;
@@ -1087,16 +1190,24 @@ class RoninDJEngine {
         }
       }
 
-      // Check Auto-DJ trigger when active deck has <= crossfadeSec remaining
+      // Check Auto-DJ trigger using smart Cue-Out (skips trailing silence so zero dead air!)
       if (this.autoDjEnabled && !this.autoDjTransitioning && this.autoDjQueue.length > 0) {
         if (this.deckA.isPlaying && this.deckA.duration > 15) {
-          const rem = this.deckA.duration - this.deckA.currentTime;
-          if (rem <= this.autoDjCrossfadeSec && rem > 0.2) {
+          const effectiveEndA =
+            this.deckA.trimEnd > 10 && this.deckA.trimEnd <= this.deckA.duration
+              ? this.deckA.trimEnd
+              : this.deckA.duration;
+          const rem = effectiveEndA - this.deckA.currentTime;
+          if (rem <= this.autoDjCrossfadeSec && rem > -1) {
             this.triggerAutoMix(this.deckA, this.deckB);
           }
         } else if (this.deckB.isPlaying && this.deckB.duration > 15) {
-          const rem = this.deckB.duration - this.deckB.currentTime;
-          if (rem <= this.autoDjCrossfadeSec && rem > 0.2) {
+          const effectiveEndB =
+            this.deckB.trimEnd > 10 && this.deckB.trimEnd <= this.deckB.duration
+              ? this.deckB.trimEnd
+              : this.deckB.duration;
+          const rem = effectiveEndB - this.deckB.currentTime;
+          if (rem <= this.autoDjCrossfadeSec && rem > -1) {
             this.triggerAutoMix(this.deckB, this.deckA);
           }
         }
