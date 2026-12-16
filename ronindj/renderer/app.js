@@ -11,7 +11,8 @@
   let folders = [];
   let selectedFolder = 'TODAS';
   let searchQuery = '';
-  let selectedMicId = '';
+  let selectedMicId = localStorage.getItem('ronindj_mic_id') || '';
+  let selectedCueOutId = localStorage.getItem('ronindj_cue_out_id') || '';
   let showRemaining = { A: false, B: false };
   const lastTimeText = { A: '', B: '' };
   const waveCache = { A: null, B: null }; // Offscreen static waveform bitmap cache
@@ -546,27 +547,70 @@
 
   async function populateAudioDevices() {
     try {
+      // Request audio permission briefly so Windows/Electron reveals real device names & IDs
+      try {
+        const tempStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        tempStream.getTracks().forEach((t) => t.stop());
+      } catch {}
+
       const devices = await navigator.mediaDevices.enumerateDevices();
-      const mics = devices.filter((d) => d.kind === 'audioinput');
-      const outs = devices.filter((d) => d.kind === 'audiooutput');
+      const mics = devices.filter((d) => d.kind === 'audioinput' && d.deviceId);
+      const outs = devices.filter((d) => d.kind === 'audiooutput' && d.deviceId);
 
       const micSel = document.getElementById('select-mic');
-      micSel.innerHTML = mics
-        .map((m) => `<option value="${m.deviceId}">${escapeHtml(m.label || 'Micrófono ' + m.deviceId.slice(0, 6))}</option>`)
-        .join('');
-      micSel.onchange = () => {
+      if (!mics.length) {
+        micSel.innerHTML = `<option value="">No se detectaron micrófonos</option>`;
+      } else {
+        micSel.innerHTML = mics
+          .map(
+            (m, i) =>
+              `<option value="${escapeHtml(m.deviceId)}">${escapeHtml(
+                m.label || `Micrófono ${i + 1}`
+              )}</option>`
+          )
+          .join('');
+        if (selectedMicId && mics.some((m) => m.deviceId === selectedMicId)) {
+          micSel.value = selectedMicId;
+        } else {
+          selectedMicId = mics[0].deviceId;
+          micSel.value = selectedMicId;
+        }
+      }
+
+      micSel.onchange = async () => {
         selectedMicId = micSel.value;
+        localStorage.setItem('ronindj_mic_id', selectedMicId);
+        const label = micSel.options[micSel.selectedIndex]?.text || 'Micrófono';
+        await engine.setMicDevice(selectedMicId);
+        showToast(`🎙️ Micrófono seleccionado: ${label}`);
       };
 
       const cueSel = document.getElementById('select-cue-out');
-      cueSel.innerHTML = outs
-        .map((o) => `<option value="${o.deviceId}">${escapeHtml(o.label || 'Salida ' + o.deviceId.slice(0, 6))}</option>`)
-        .join('');
+      if (!outs.length) {
+        cueSel.innerHTML = `<option value="">Salida predeterminada</option>`;
+      } else {
+        cueSel.innerHTML = outs
+          .map(
+            (o, i) =>
+              `<option value="${escapeHtml(o.deviceId)}">${escapeHtml(
+                o.label || `Salida ${i + 1}`
+              )}</option>`
+          )
+          .join('');
+        if (selectedCueOutId && outs.some((o) => o.deviceId === selectedCueOutId)) {
+          cueSel.value = selectedCueOutId;
+        }
+      }
+
       cueSel.onchange = async () => {
-        const ok = await engine.setCueOutputDevice(cueSel.value);
-        showToast(ok ? 'Salida de audífonos (Cue) actualizada' : 'No se pudo cambiar salida Cue');
+        selectedCueOutId = cueSel.value;
+        localStorage.setItem('ronindj_cue_out_id', selectedCueOutId);
+        const ok = await engine.setCueOutputDevice(selectedCueOutId);
+        showToast(ok ? '🎧 Salida de audífonos (Cue) actualizada' : 'No se pudo cambiar salida Cue');
       };
-    } catch {}
+    } catch (err) {
+      console.error('Error enumerating devices:', err);
+    }
   }
 
   engine.on('midiDevices', (names) => {

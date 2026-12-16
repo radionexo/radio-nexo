@@ -384,6 +384,7 @@ class RoninDJEngine {
     this.micAnalyser = null;
     this.micVuData = null;
     this.micActive = false;
+    this.micDeviceId = '';
     this.talkoverActive = false;
     this.micVolume = 1.0;
 
@@ -575,6 +576,78 @@ class RoninDJEngine {
   }
 
   // Microphone + Auto-Ducking (Talkover)
+  async openMicStream(deviceId) {
+    this.ensureAudioContext();
+    if (this.ctx.state === 'suspended') await this.ctx.resume();
+
+    // Cleanly close any previous mic stream when switching devices
+    if (this.micStream) {
+      try {
+        this.micStream.getTracks().forEach((t) => t.stop());
+      } catch {}
+      this.micStream = null;
+    }
+    if (this.micSource) {
+      try {
+        this.micSource.disconnect();
+      } catch {}
+      this.micSource = null;
+    }
+
+    const baseAudioConstraints = {
+      echoCancellation: false,
+      noiseSuppression: false,
+      autoGainControl: false,
+      channelCount: 2,
+    };
+
+    try {
+      this.micStream = await navigator.mediaDevices.getUserMedia({
+        audio: deviceId
+          ? { ...baseAudioConstraints, deviceId: { exact: deviceId } }
+          : baseAudioConstraints,
+      });
+    } catch {
+      // Fallback if exact deviceId is unavailable
+      this.micStream = await navigator.mediaDevices.getUserMedia({
+        audio: deviceId
+          ? { ...baseAudioConstraints, deviceId: { ideal: deviceId } }
+          : baseAudioConstraints,
+      });
+    }
+
+    this.micDeviceId = deviceId || '';
+    this.micSource = this.ctx.createMediaStreamSource(this.micStream);
+
+    if (!this.micGain) {
+      this.micGain = this.ctx.createGain();
+      this.micGain.gain.value = 0;
+      this.micAnalyser = this.ctx.createAnalyser();
+      this.micAnalyser.fftSize = 256;
+      this.micVuData = new Uint8Array(this.micAnalyser.frequencyBinCount);
+      this.micGain.connect(this.micAnalyser);
+      // Send mic directly to Master Compressor (bypasses musicBus so ducking doesn't lower voice!)
+      this.micAnalyser.connect(this.masterCompressor);
+    }
+
+    this.micSource.connect(this.micGain);
+  }
+
+  async setMicDevice(deviceId) {
+    this.micDeviceId = deviceId || '';
+    if (this.micActive) {
+      try {
+        await this.openMicStream(this.micDeviceId);
+        this.micGain.gain.setTargetAtTime(this.micVolume, this.ctx.currentTime, 0.03);
+      } catch (err) {
+        console.error('Switch mic error:', err);
+        this.emit('toast', 'No se pudo cambiar a ese micrófono.');
+        return false;
+      }
+    }
+    return true;
+  }
+
   async toggleMic(deviceId) {
     this.ensureAudioContext();
     if (this.ctx.state === 'suspended') await this.ctx.resume();
@@ -587,28 +660,10 @@ class RoninDJEngine {
       return;
     }
 
+    const targetId = deviceId !== undefined ? deviceId : this.micDeviceId;
     try {
-      if (!this.micStream) {
-        this.micStream = await navigator.mediaDevices.getUserMedia({
-          audio: {
-            deviceId: deviceId ? { exact: deviceId } : undefined,
-            echoCancellation: false,
-            noiseSuppression: false,
-            autoGainControl: false,
-            channelCount: 2,
-          },
-        });
-        this.micSource = this.ctx.createMediaStreamSource(this.micStream);
-        this.micGain = this.ctx.createGain();
-        this.micGain.gain.value = 0;
-        this.micAnalyser = this.ctx.createAnalyser();
-        this.micAnalyser.fftSize = 256;
-        this.micVuData = new Uint8Array(this.micAnalyser.frequencyBinCount);
-
-        this.micSource.connect(this.micGain);
-        this.micGain.connect(this.micAnalyser);
-        // Send mic directly to Master Compressor (bypasses musicBus so ducking doesn't lower voice!)
-        this.micAnalyser.connect(this.masterCompressor);
+      if (!this.micStream || targetId !== this.micDeviceId) {
+        await this.openMicStream(targetId);
       }
 
       this.micActive = true;
