@@ -218,35 +218,6 @@ class RadioStore {
     this.requestsCacheTime = 0;
   }
 
-  public async refreshStationStateFromSupabase(): Promise<StationState> {
-    const current = this.getStationState();
-    if (!isSupabaseConfigured || !supabase) return current;
-    try {
-      const { data, error } = await supabase
-        .from('station_state')
-        .select('*')
-        .eq('id', 'current')
-        .single();
-      if (!error && data) {
-        const merged: StationState = { ...current, ...data };
-        if (data.discord_url && typeof window !== 'undefined') {
-          localStorage.setItem(DISCORD_KEY, data.discord_url);
-        }
-        if (merged.listeners_count >= 1200) {
-          merged.listeners_count = 1;
-        }
-        if (typeof window !== 'undefined') {
-          localStorage.setItem(STATE_KEY, JSON.stringify(merged));
-        }
-        this.notify();
-        return merged;
-      }
-    } catch (e) {
-      console.warn('refreshStationStateFromSupabase notice:', e);
-    }
-    return current;
-  }
-
   public subscribe(callback: () => void) {
     this.listeners.add(callback);
     return () => {
@@ -1320,9 +1291,10 @@ class RadioStore {
           is_live: updated.is_live ?? true,
           is_mic_active: updated.is_mic_active ?? false,
           current_song_id: isUuid(updated.current_song_id) ? updated.current_song_id : null,
-          current_song_title: updated.current_song_title || 'Radio Nexo',
-          current_song_artist: updated.current_song_artist || 'En Vivo',
+          current_song_title: updated.current_song_title || 'Summer Vibes',
+          current_song_artist: updated.current_song_artist || 'Calvin Harris ft. NEXO',
           current_song_cover: updated.current_song_cover || '/cover_default.webp',
+          current_song_url: updated.current_song_url || '/songs/summer.mp3',
           current_song_duration: updated.current_song_duration || 0,
           current_song_progress: updated.current_song_progress || 0,
           listeners_count: updated.listeners_count || 1,
@@ -1330,28 +1302,20 @@ class RadioStore {
           updated_at: updated.updated_at || new Date().toISOString(),
         };
 
-        // Never overwrite the live Cloudflare Tunnel URL in Supabase unless explicitly updated
-        if (partial.current_song_url !== undefined && partial.current_song_url) {
-          payload.current_song_url = partial.current_song_url;
-        } else if (updated.current_song_url && updated.current_song_url.startsWith('https://')) {
-          payload.current_song_url = updated.current_song_url;
-        }
-
         if (updated.discord_url) {
           payload.discord_url = updated.discord_url;
         }
 
         supabase
           .from('station_state')
-          .update(payload)
-          .eq('id', 'current')
+          .upsert(payload, { onConflict: 'id' })
           .then(({ error }) => {
             if (error) {
               // Gracefully handle case where discord_url column is not yet migrated in Supabase
               if (payload.discord_url && error.message?.includes('discord_url') && supabase) {
                 const fallbackPayload = { ...payload };
                 delete fallbackPayload.discord_url;
-                supabase.from('station_state').update(fallbackPayload).eq('id', 'current').then(() => {});
+                supabase.from('station_state').upsert(fallbackPayload, { onConflict: 'id' }).then(() => {});
               }
               console.warn('Supabase station_state sync notice:', error.message);
             }
