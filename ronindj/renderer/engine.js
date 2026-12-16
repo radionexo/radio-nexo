@@ -915,6 +915,21 @@ class RoninDJEngine {
     this.emit('queueChanged', this.autoDjQueue);
   }
 
+  moveQueueItem(fromIdx, toIdx) {
+    if (
+      fromIdx === toIdx ||
+      fromIdx < 0 ||
+      toIdx < 0 ||
+      fromIdx >= this.autoDjQueue.length ||
+      toIdx >= this.autoDjQueue.length
+    ) {
+      return;
+    }
+    const [item] = this.autoDjQueue.splice(fromIdx, 1);
+    this.autoDjQueue.splice(toIdx, 0, item);
+    this.emit('queueChanged', this.autoDjQueue);
+  }
+
   setAutoDj(enabled) {
     this.autoDjEnabled = Boolean(enabled);
     this.emit('autoDjState', { enabled: this.autoDjEnabled });

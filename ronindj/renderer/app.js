@@ -262,6 +262,10 @@
     queuePanel.addEventListener('drop', (e) => {
       e.preventDefault();
       queuePanel.classList.remove('drag-over');
+      // If dragging an existing queue item for reordering, do not duplicate-add it
+      const fromQIdx = e.dataTransfer?.getData('application/x-ronin-qidx');
+      if (fromQIdx !== '' && fromQIdx !== undefined) return;
+
       const trkId = e.dataTransfer?.getData('text/plain');
       if (!trkId) return;
       const trk = allTracks.find((x) => x.id === trkId);
@@ -538,24 +542,90 @@
     el.innerHTML = queue
       .map(
         (t, idx) => `
-      <div class="queue-item" draggable="true" data-qidx="${idx}" data-id="${t.id}" title="Doble clic para sonar ahora · Arrastra a Deck A o B">
+      <div class="queue-item" draggable="true" data-qidx="${idx}" data-id="${t.id}" title="Arrastra arriba/abajo para reordenar · Doble clic para sonar ahora">
+        <span style="color:var(--muted);font-size:10px;flex:0 0 auto;cursor:grab;">⋮⋮</span>
         <span>${idx + 1}. ${escapeHtml(t.title)} — <em style="color:var(--muted)">${escapeHtml(t.artist)}</em></span>
-        <button class="queue-del" data-rm="${idx}">✕</button>
+        <div class="queue-actions">
+          <button class="queue-move" data-up="${idx}" title="Subir">▲</button>
+          <button class="queue-move" data-down="${idx}" title="Bajar">▼</button>
+          <button class="queue-del" data-rm="${idx}" title="Quitar">✕</button>
+        </div>
       </div>`
       )
       .join('');
+
     el.querySelectorAll('.queue-del').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         engine.removeFromQueue(parseInt(btn.dataset.rm, 10));
       });
     });
-    el.querySelectorAll('.queue-item').forEach((item) => {
-      item.addEventListener('dragstart', (e) => {
-        if (e.dataTransfer) e.dataTransfer.setData('text/plain', item.dataset.id);
+
+    el.querySelectorAll('[data-up]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const idx = parseInt(btn.dataset.up, 10);
+        engine.moveQueueItem(idx, idx - 1);
       });
+    });
+
+    el.querySelectorAll('[data-down]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const idx = parseInt(btn.dataset.down, 10);
+        engine.moveQueueItem(idx, idx + 1);
+      });
+    });
+
+    el.querySelectorAll('.queue-item').forEach((item) => {
+      const idx = parseInt(item.dataset.qidx, 10);
+
+      item.addEventListener('dragstart', (e) => {
+        item.classList.add('dragging');
+        if (e.dataTransfer) {
+          e.dataTransfer.setData('application/x-ronin-qidx', String(idx));
+          e.dataTransfer.setData('text/plain', item.dataset.id);
+          e.dataTransfer.effectAllowed = 'move';
+        }
+      });
+
+      item.addEventListener('dragend', () => {
+        item.classList.remove('dragging');
+        el.querySelectorAll('.drop-target').forEach((n) => n.classList.remove('drop-target'));
+      });
+
+      item.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        item.classList.add('drop-target');
+      });
+
+      item.addEventListener('dragleave', () => {
+        item.classList.remove('drop-target');
+      });
+
+      item.addEventListener('drop', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        item.classList.remove('drop-target');
+        const fromStr = e.dataTransfer?.getData('application/x-ronin-qidx');
+        if (fromStr !== '' && fromStr !== undefined) {
+          const fromIdx = parseInt(fromStr, 10);
+          if (!Number.isNaN(fromIdx)) {
+            engine.moveQueueItem(fromIdx, idx);
+          }
+          return;
+        }
+        // Or if dropped from library directly onto a specific position in queue, insert right there!
+        const trkId = e.dataTransfer?.getData('text/plain');
+        const trk = allTracks.find((x) => x.id === trkId);
+        if (trk) {
+          engine.autoDjQueue.splice(idx, 0, trk);
+          engine.emit('queueChanged', engine.autoDjQueue);
+          showToast(`🤖 Insertada en posición #${idx + 1}: ${trk.title}`);
+        }
+      });
+
       item.addEventListener('dblclick', () => {
-        const idx = parseInt(item.dataset.qidx, 10);
         const trk = engine.autoDjQueue[idx];
         if (!trk) return;
         engine.removeFromQueue(idx);
