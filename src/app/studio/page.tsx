@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { audioEngine } from '@/lib/audioEngine';
 import { radioStore } from '@/lib/radioStore';
+import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import { broadcastMetricsStore } from '@/lib/broadcastMetricsStore';
 import { reactionsBus, LiveReactionEvent } from '@/lib/reactionsBus';
 import { StudioChatHub } from '@/components/studio/StudioChatHub';
@@ -213,6 +214,19 @@ export default function StudioDashboardPage() {
   const [isSwitchingTarget, setIsSwitchingTarget] = useState(false);
   const [isRefreshingBridge, setIsRefreshingBridge] = useState(false);
   const checkBridgeRef = useRef<(() => Promise<void>) | null>(null);
+  const [externalLiveDj, setExternalLiveDj] = useState<{ name: string; email: string } | null>(null);
+  const [localDjName, setLocalDjName] = useState<string>('Locutor NEXO');
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const s = JSON.parse(localStorage.getItem('nexo_studio_session') || '{}');
+        if (s.name || s.email) {
+          setLocalDjName(s.name || String(s.email).split('@')[0]);
+        }
+      } catch {}
+    }
+  }, []);
 
   // Incoming audience reactions floating in studio
   const [floatingReactions, setFloatingReactions] = useState<LiveReactionEvent[]>([]);
@@ -280,10 +294,11 @@ export default function StudioDashboardPage() {
         const res = await fetch(`${bridgeBase}/status`, { cache: 'no-store' });
         if (!res.ok) throw new Error('offline');
         const data = await res.json();
+        const remoteBroadcasting = Boolean(data.isBroadcasting);
         if (mounted) {
           setBridgeStatus({
             online: data.status === 'online',
-            isBroadcasting: Boolean(data.isBroadcasting),
+            isBroadcasting: remoteBroadcasting,
             audioListeners: Number(data.listenersCount || 0),
             bitrate: Number(data.bitrate || 128),
             hlsReady: Boolean(data.hlsReady),
@@ -297,6 +312,36 @@ export default function StudioDashboardPage() {
             externalRelayError: data.externalRelayError || null,
             bridgeUrl: bridgeBase,
           });
+        }
+
+        // Check who is currently live from DJ NEXO / RoninDJ lock row in Supabase
+        if (isSupabaseConfigured && supabase) {
+          try {
+            const { data: lockRow } = await supabase
+              .from('playlists')
+              .select('description')
+              .eq('id', '77777777-7777-4777-8777-777777777777')
+              .maybeSingle();
+            if (mounted) {
+              if (lockRow?.description) {
+                const parsed = JSON.parse(lockRow.description);
+                const isFresh =
+                  Boolean(parsed?.active) &&
+                  Boolean(parsed?.heartbeatAt) &&
+                  Date.now() - Number(parsed.heartbeatAt) < 180000;
+                if (isFresh && (parsed.djName || parsed.djEmail)) {
+                  setExternalLiveDj({
+                    name: parsed.djName || String(parsed.djEmail).split('@')[0],
+                    email: parsed.djEmail || '',
+                  });
+                } else {
+                  setExternalLiveDj(null);
+                }
+              } else {
+                setExternalLiveDj(null);
+              }
+            }
+          } catch {}
         }
       } catch {
         if (mounted) {
@@ -435,6 +480,11 @@ export default function StudioDashboardPage() {
   };
 
   const isLiveOnAir = isMicOnAir || isBroadcasting;
+  const isRemoteLive = !isLiveOnAir && (bridgeStatus.isBroadcasting || Boolean(externalLiveDj));
+  const isAnyLive = isLiveOnAir || isRemoteLive;
+  const activeBroadcasterName = isLiveOnAir
+    ? localDjName
+    : externalLiveDj?.name || (bridgeStatus.isBroadcasting ? 'DJ NEXO (Consola)' : '');
 
   // Record weekly broadcast time per radio (Radio Nexo vs Radio Exodus) every 5s while live
   useEffect(() => {
@@ -455,14 +505,24 @@ export default function StudioDashboardPage() {
       {/* ========================================================= */}
       <div className="flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-2xl glass-panel border border-white/5">
         <div className="flex items-center gap-2 flex-wrap">
-          {isLiveOnAir ? (
+          {isAnyLive ? (
             <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-rose-500/15 border border-rose-500/40 text-rose-400 text-xs font-bold">
               <span className="relative flex h-2 w-2">
                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-500 opacity-75"></span>
                 <span className="relative inline-flex rounded-full h-2 w-2 bg-rose-500"></span>
               </span>
-              <span>EN VIVO ·</span>
-              <AirTimeClock className="font-mono font-bold text-rose-300" />
+              <span>EN VIVO</span>
+              {activeBroadcasterName && (
+                <span className="text-[#f3c87a] font-semibold">
+                  · 🎧 {activeBroadcasterName}
+                </span>
+              )}
+              {isLiveOnAir && (
+                <>
+                  <span>·</span>
+                  <AirTimeClock className="font-mono font-bold text-rose-300" />
+                </>
+              )}
             </div>
           ) : (
             <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-white/5 border border-white/10 text-gray-300 text-xs font-semibold">
@@ -562,7 +622,7 @@ export default function StudioDashboardPage() {
             />
             <div
               className={`absolute inset-0 transition-opacity duration-500 ${
-                isLiveOnAir
+                isAnyLive
                   ? 'bg-gradient-to-r from-black/90 via-rose-950/55 to-black/80'
                   : 'bg-gradient-to-r from-black/85 via-black/65 to-black/75'
               }`}
@@ -586,22 +646,39 @@ export default function StudioDashboardPage() {
               <div className="flex flex-col items-center sm:items-start text-center sm:text-left space-y-2 min-w-0">
                 <div
                   className={`inline-flex items-center gap-2 px-3 py-1 rounded-full font-bold text-[11px] shadow-lg border ${
-                    isLiveOnAir
+                    isAnyLive
                       ? 'bg-rose-600/85 border-rose-400/50 text-white shadow-rose-600/40 red-glow'
                       : 'bg-white/10 border-white/15 text-gray-200'
                   }`}
                 >
                   <span
                     className={`w-2 h-2 rounded-full ${
-                      isLiveOnAir ? 'bg-white animate-pulse' : 'bg-[#e5b45f]'
+                      isAnyLive ? 'bg-white animate-pulse' : 'bg-[#e5b45f]'
                     }`}
                   />
-                  <span>{isLiveOnAir ? '● AL AIRE · TRANSMITIENDO' : 'CABINA EN ESPERA'}</span>
+                  <span>
+                    {isLiveOnAir
+                      ? `● AL AIRE · ${activeBroadcasterName}`
+                      : isRemoteLive
+                      ? `● EN VIVO DESDE DJ NEXO · ${activeBroadcasterName}`
+                      : 'CABINA EN ESPERA'}
+                  </span>
                 </div>
 
-                <div className="flex items-baseline gap-3">
-                  <AirTimeClock className="text-3xl sm:text-4xl font-extrabold text-white font-mono tracking-wider drop-shadow-md" />
-                </div>
+                {isRemoteLive ? (
+                  <div className="space-y-0.5 max-w-md">
+                    <p className="text-base sm:text-lg font-extrabold text-white truncate">
+                      🎵 {stationState.current_song_title || 'Sesión en Directo'}
+                    </p>
+                    <p className="text-xs text-[#e5b45f] font-semibold truncate">
+                      {stationState.current_song_artist || 'Radio Nexo'} · Transmitiendo: {activeBroadcasterName}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="flex items-baseline gap-3">
+                    <AirTimeClock className="text-3xl sm:text-4xl font-extrabold text-white font-mono tracking-wider drop-shadow-md" />
+                  </div>
+                )}
 
                 <LiveWaveform isActive={isLiveOnAir} />
               </div>
