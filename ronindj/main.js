@@ -482,6 +482,23 @@ app.whenReady().then(async () => {
     return res.filePaths[0];
   });
 
+  ipcMain.handle('fx:pickAudioFile', async () => {
+    const res = await dialog.showOpenDialog(mainWindow, {
+      title: 'Elegir archivo de audio para Efecto / Jingle',
+      defaultPath: fs.existsSync(DEFAULT_MUSIC_DIR) ? DEFAULT_MUSIC_DIR : os.homedir(),
+      properties: ['openFile'],
+      filters: [{ name: 'Audio', extensions: ['mp3', 'wav', 'm4a', 'ogg', 'flac'] }],
+    });
+    if (res.canceled || !res.filePaths.length) return null;
+    const filePath = res.filePaths[0];
+    const fileName = path.basename(filePath, path.extname(filePath));
+    return {
+      filePath,
+      fileName,
+      url: `http://127.0.0.1:${mediaServerPort}/track?path=${encodeURIComponent(filePath)}`,
+    };
+  });
+
   ipcMain.handle('bridge:status', () => localBridgeRequest('GET', '/status'));
 
   ipcMain.handle('bridge:setTarget', (_evt, target) =>

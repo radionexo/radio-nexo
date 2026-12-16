@@ -147,14 +147,14 @@
         <input type="range" id="vol-mic" min="0" max="1.5" step="0.05" value="1" style="flex:1;height:4px;accent-color:#fb7185;" title="Volumen Micrófono" />
       </div>
 
-      <!-- 6-BUTTON FX SOUNDBOARD -->
-      <div class="fx-grid">
-        <button class="fx-btn" data-fx="airhorn">📯 Airhorn</button>
-        <button class="fx-btn" data-fx="applause">👏 Aplausos</button>
-        <button class="fx-btn" data-fx="riser">🚀 Subida</button>
-        <button class="fx-btn" data-fx="chime">🔔 Campana</button>
-        <button class="fx-btn" data-fx="boom">💥 Boom</button>
-        <button class="fx-btn" data-fx="jingle">✨ Jingle</button>
+      <!-- 6-BUTTON CUSTOMIZABLE FX SOUNDBOARD (Right-click to customize) -->
+      <div class="fx-grid" id="fx-grid" title="Clic o teclas 1-6: sonar · Clic derecho: personalizar con tu propio MP3/WAV · Shift+Clic: detener">
+        <button class="fx-btn" data-fx-slot="0">📯 Airhorn</button>
+        <button class="fx-btn" data-fx-slot="1">👏 Aplausos</button>
+        <button class="fx-btn" data-fx-slot="2">🚀 Subida</button>
+        <button class="fx-btn" data-fx-slot="3">🔔 Campana</button>
+        <button class="fx-btn" data-fx-slot="4">💥 Boom</button>
+        <button class="fx-btn" data-fx-slot="5">✨ Jingle</button>
       </div>
 
       <!-- CROSSFADER -->
@@ -319,6 +319,50 @@
           <button class="load-btn" data-learn="pitchB">Pitch B</button>
           <button class="load-btn" data-learn="syncA">Sync A</button>
           <button class="load-btn" data-learn="talkover">Talkover</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- CUSTOM FX PAD EDITOR MODAL -->
+  <div class="modal-backdrop" id="fx-modal">
+    <div class="modal-card" style="width:440px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <h3 id="fx-modal-title" style="color:var(--gold);font-size:15px;">🎛️ Personalizar Efecto</h3>
+        <button id="btn-close-fx-modal" class="btn-icon" type="button">✕</button>
+      </div>
+
+      <div class="modal-field">
+        <label>Nombre del botón (y emoji opcional)</label>
+        <div style="display:flex;gap:6px;">
+          <input type="text" id="fx-edit-emoji" class="login-input" style="width:54px;text-align:center;padding:7px;" maxlength="4" placeholder="🔥" />
+          <input type="text" id="fx-edit-label" class="login-input" style="flex:1;padding:7px 10px;font-size:12px;" maxlength="20" placeholder="Ej: Drop DJ Ronin" />
+        </div>
+      </div>
+
+      <div class="modal-field">
+        <label>Archivo de audio propio (MP3, WAV, M4A, OGG)</label>
+        <div style="display:flex;gap:6px;align-items:center;">
+          <div id="fx-edit-file-label" style="flex:1;font-size:11px;color:var(--muted);padding:7px 10px;background:#08090d;border:1px solid var(--border);border-radius:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+            Efecto integrado por defecto
+          </div>
+          <button id="btn-pick-fx-file" class="load-btn q" type="button" style="padding:8px 10px;">📁 Elegir MP3</button>
+        </div>
+      </div>
+
+      <div class="modal-field">
+        <div style="display:flex;justify-content:space-between;">
+          <label>Volumen de este efecto</label>
+          <span id="fx-edit-vol-val" style="color:var(--gold);font-family:monospace;font-weight:700;">100%</span>
+        </div>
+        <input type="range" id="fx-edit-vol" min="0.1" max="1.5" step="0.05" value="1" style="width:100%;accent-color:var(--gold);" />
+      </div>
+
+      <div style="display:flex;gap:8px;justify-content:space-between;margin-top:4px;">
+        <button id="btn-reset-fx" class="btn-icon" type="button" style="color:#fb7185;">Restaurar original</button>
+        <div style="display:flex;gap:6px;">
+          <button id="btn-test-fx" class="btn-icon" type="button">▶ Probar</button>
+          <button id="btn-save-fx" class="btn-onair" type="button" style="padding:7px 14px;">Guardar</button>
         </div>
       </div>
     </div>

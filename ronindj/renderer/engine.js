@@ -413,6 +413,8 @@ class RoninDJEngine {
     this.midiLearnAction = null;
     this.midiMap = this.loadMidiMap();
     this.bpmCache = this.loadBpmCache();
+    this.fxBufferCache = new Map(); // url -> AudioBuffer for 0ms custom FX pads
+    this.activeFxSources = new Map(); // slotIdx -> AudioBufferSourceNode
 
     this.listeners = new Map();
     this.startLoopMonitor();
@@ -743,6 +745,54 @@ class RoninDJEngine {
       }
     }
     this.emit('micState', { active: this.micActive, talkover: this.talkoverActive });
+  }
+
+  // Custom audio file FX pad playback (0ms cached AudioBuffer -> Master + Live Broadcast)
+  async playCustomFx(slotIdx, url, volume = 1.0) {
+    this.ensureAudioContext();
+    if (this.ctx.state === 'suspended') await this.ctx.resume();
+
+    // Retrigger cleanly if same pad is already playing
+    const prev = this.activeFxSources.get(slotIdx);
+    if (prev) {
+      try { prev.stop(); } catch {}
+      this.activeFxSources.delete(slotIdx);
+    }
+
+    try {
+      let buffer = this.fxBufferCache.get(url);
+      if (!buffer) {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error('Archivo no encontrado');
+        const arr = await res.arrayBuffer();
+        buffer = await this.ctx.decodeAudioData(arr);
+        this.fxBufferCache.set(url, buffer);
+      }
+
+      const src = this.ctx.createBufferSource();
+      src.buffer = buffer;
+      const gain = this.ctx.createGain();
+      gain.gain.value = Math.max(0, Math.min(1.8, volume));
+      src.connect(gain);
+      gain.connect(this.masterCompressor);
+      src.onended = () => {
+        if (this.activeFxSources.get(slotIdx) === src) {
+          this.activeFxSources.delete(slotIdx);
+        }
+      };
+      this.activeFxSources.set(slotIdx, src);
+      src.start(0);
+    } catch (err) {
+      console.warn('[FX] Custom audio error:', err);
+      this.emit('toast', 'No se pudo reproducir el archivo de efecto. Verifica que siga en su carpeta.');
+    }
+  }
+
+  stopAllCustomFx() {
+    for (const src of this.activeFxSources.values()) {
+      try { src.stop(); } catch {}
+    }
+    this.activeFxSources.clear();
   }
 
   // Synthesized DJ Soundboard FX (sent straight to Master + Live Broadcast)

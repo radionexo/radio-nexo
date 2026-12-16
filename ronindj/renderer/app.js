@@ -490,7 +490,6 @@
   });
 
   // Pro DJ Keyboard Shortcuts (ignored while typing in search/inputs)
-  const fxKeys = { '1': 'airhorn', '2': 'applause', '3': 'riser', '4': 'chime', '5': 'boom', '6': 'jingle' };
   window.addEventListener('keydown', (e) => {
     const tag = (e.target && e.target.tagName) || '';
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
@@ -506,7 +505,7 @@
     else if (e.key === 'ArrowLeft') { e.preventDefault(); engine.setCrossfader(engine.crossfader - 0.12); }
     else if (e.key === 'ArrowRight') { e.preventDefault(); engine.setCrossfader(engine.crossfader + 0.12); }
     else if (e.code === 'Space') { e.preventDefault(); engine.setTalkover(!engine.talkoverActive, selectedMicId); }
-    else if (fxKeys[e.key]) { engine.playFx(fxKeys[e.key]); }
+    else if (e.key >= '1' && e.key <= '6') { triggerFxSlot(parseInt(e.key, 10) - 1); }
   });
 
   // =========================================================================
@@ -546,8 +545,144 @@
     document.getElementById('btn-talkover').classList.toggle('talk-active', talkover);
   });
 
-  document.querySelectorAll('.fx-btn').forEach((btn) => {
-    btn.addEventListener('click', () => engine.playFx(btn.dataset.fx));
+  // =========================================================================
+  // 3B. CUSTOMIZABLE 6-PAD FX SOUNDBOARD (Right-click any pad to customize!)
+  // =========================================================================
+  const DEFAULT_FX_PADS = [
+    { id: 'airhorn', emoji: '📯', label: 'Airhorn', filePath: '', volume: 1.0 },
+    { id: 'applause', emoji: '👏', label: 'Aplausos', filePath: '', volume: 1.0 },
+    { id: 'riser', emoji: '🚀', label: 'Subida', filePath: '', volume: 1.0 },
+    { id: 'chime', emoji: '🔔', label: 'Campana', filePath: '', volume: 1.0 },
+    { id: 'boom', emoji: '💥', label: 'Boom', filePath: '', volume: 1.0 },
+    { id: 'jingle', emoji: '✨', label: 'Jingle', filePath: '', volume: 1.0 },
+  ];
+
+  let fxPads = DEFAULT_FX_PADS.map((p) => ({ ...p }));
+  try {
+    const savedFx = JSON.parse(localStorage.getItem('ronindj_custom_fx_v1') || 'null');
+    if (Array.isArray(savedFx) && savedFx.length === 6) {
+      fxPads = DEFAULT_FX_PADS.map((def, i) => ({ ...def, ...(savedFx[i] || {}) }));
+    }
+  } catch {}
+
+  function saveFxPads() {
+    try {
+      localStorage.setItem('ronindj_custom_fx_v1', JSON.stringify(fxPads));
+    } catch {}
+  }
+
+  function getFxFileUrl(filePath) {
+    if (!filePath) return '';
+    return `http://127.0.0.1:${config.mediaServerPort}/track?path=${encodeURIComponent(filePath)}`;
+  }
+
+  function triggerFxSlot(slotIdx) {
+    const pad = fxPads[slotIdx];
+    if (!pad) return;
+    if (pad.filePath) {
+      engine.playCustomFx(slotIdx, getFxFileUrl(pad.filePath), pad.volume ?? 1.0);
+    } else {
+      engine.playFx(pad.id);
+    }
+  }
+
+  function renderFxButtons() {
+    document.querySelectorAll('[data-fx-slot]').forEach((btn) => {
+      const idx = parseInt(btn.dataset.fxSlot, 10);
+      const pad = fxPads[idx];
+      if (!pad) return;
+      btn.textContent = `${pad.emoji || '🔊'} ${pad.label}`;
+      btn.style.borderColor = pad.filePath ? 'rgba(229, 180, 95, 0.5)' : '';
+      btn.title = `${pad.label} (Tecla ${idx + 1}) · Clic: sonar · Clic derecho: personalizar · Shift+Clic: detener`;
+    });
+  }
+  renderFxButtons();
+
+  // FX Modal editor state
+  const fxModal = document.getElementById('fx-modal');
+  let editingFxSlot = -1;
+  let draftFxFilePath = '';
+
+  function openFxEditor(slotIdx) {
+    editingFxSlot = slotIdx;
+    const pad = fxPads[slotIdx];
+    draftFxFilePath = pad.filePath || '';
+    document.getElementById('fx-modal-title').textContent = `🎛️ Personalizar Efecto #${slotIdx + 1} (Tecla ${slotIdx + 1})`;
+    document.getElementById('fx-edit-emoji').value = pad.emoji || '🔊';
+    document.getElementById('fx-edit-label').value = pad.label || '';
+    const vol = pad.volume ?? 1.0;
+    document.getElementById('fx-edit-vol').value = vol;
+    document.getElementById('fx-edit-vol-val').textContent = `${Math.round(vol * 100)}%`;
+    document.getElementById('fx-edit-file-label').textContent = draftFxFilePath
+      ? draftFxFilePath.split(/[\\/]/).pop()
+      : 'Efecto integrado por defecto';
+    fxModal.classList.add('open');
+  }
+
+  document.querySelectorAll('[data-fx-slot]').forEach((btn) => {
+    const idx = parseInt(btn.dataset.fxSlot, 10);
+    btn.addEventListener('click', (e) => {
+      if (e.shiftKey) {
+        engine.stopAllCustomFx();
+        showToast('Efectos detenidos');
+        return;
+      }
+      triggerFxSlot(idx);
+    });
+    btn.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      openFxEditor(idx);
+    });
+  });
+
+  document.getElementById('btn-close-fx-modal').addEventListener('click', () => fxModal.classList.remove('open'));
+  document.getElementById('fx-edit-vol').addEventListener('input', (e) => {
+    document.getElementById('fx-edit-vol-val').textContent = `${Math.round(parseFloat(e.target.value) * 100)}%`;
+  });
+
+  document.getElementById('btn-pick-fx-file').addEventListener('click', async () => {
+    const picked = await api.pickFxAudioFile();
+    if (!picked) return;
+    draftFxFilePath = picked.filePath;
+    document.getElementById('fx-edit-file-label').textContent = picked.fileName;
+    const labelInput = document.getElementById('fx-edit-label');
+    if (!labelInput.value.trim() || DEFAULT_FX_PADS[editingFxSlot].label === labelInput.value.trim()) {
+      labelInput.value = picked.fileName.slice(0, 16);
+    }
+  });
+
+  document.getElementById('btn-test-fx').addEventListener('click', () => {
+    if (editingFxSlot < 0) return;
+    const vol = parseFloat(document.getElementById('fx-edit-vol').value) || 1.0;
+    if (draftFxFilePath) {
+      engine.playCustomFx(editingFxSlot, getFxFileUrl(draftFxFilePath), vol);
+    } else {
+      engine.playFx(DEFAULT_FX_PADS[editingFxSlot].id);
+    }
+  });
+
+  document.getElementById('btn-reset-fx').addEventListener('click', () => {
+    if (editingFxSlot < 0) return;
+    fxPads[editingFxSlot] = { ...DEFAULT_FX_PADS[editingFxSlot] };
+    saveFxPads();
+    renderFxButtons();
+    fxModal.classList.remove('open');
+    showToast(`Efecto #${editingFxSlot + 1} restaurado al original`);
+  });
+
+  document.getElementById('btn-save-fx').addEventListener('click', () => {
+    if (editingFxSlot < 0) return;
+    fxPads[editingFxSlot] = {
+      ...fxPads[editingFxSlot],
+      emoji: document.getElementById('fx-edit-emoji').value.trim() || '🔊',
+      label: document.getElementById('fx-edit-label').value.trim() || DEFAULT_FX_PADS[editingFxSlot].label,
+      filePath: draftFxFilePath,
+      volume: parseFloat(document.getElementById('fx-edit-vol').value) || 1.0,
+    };
+    saveFxPads();
+    renderFxButtons();
+    fxModal.classList.remove('open');
+    showToast(`✅ Efecto #${editingFxSlot + 1} guardado: ${fxPads[editingFxSlot].label}`);
   });
 
   // =========================================================================
