@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import {
   Mic,
@@ -158,6 +158,8 @@ export default function StudioDashboardPage() {
     externalRelayError: null,
   });
   const [isSwitchingTarget, setIsSwitchingTarget] = useState(false);
+  const [isCheckingBridge, setIsCheckingBridge] = useState(false);
+  const checkBridgeRef = useRef<(() => Promise<void>) | null>(null);
 
   // Incoming audience reactions floating in studio
   const [floatingReactions, setFloatingReactions] = useState<LiveReactionEvent[]>([]);
@@ -192,50 +194,82 @@ export default function StudioDashboardPage() {
   }, []);
 
   // Poll active Cloudflare Tunnel / Bridge status every 5 seconds
+  // Auto-refreshes station_state from Supabase whenever offline so newly started tunnels appear immediately
   useEffect(() => {
     let mounted = true;
-    const checkBridge = async () => {
-      const rawUrl = radioStore.getStationState()?.current_song_url || '';
-      const bridgeBase =
-        rawUrl.startsWith('https://') && !rawUrl.endsWith('.mp3') && !rawUrl.includes('/songs/')
-          ? rawUrl.replace(/\/+$/, '')
-          : '';
-      if (!bridgeBase) {
-        if (mounted) {
-          setBridgeStatus((prev) => ({ ...prev, online: false, isBroadcasting: false, audioListeners: 0 }));
-        }
-        return;
+
+    const extractBridgeBase = (rawUrl?: string | null) => {
+      const clean = (rawUrl || '').trim();
+      if (clean.startsWith('https://') && !clean.endsWith('.mp3') && !clean.includes('/songs/')) {
+        return clean.replace(/\/live\/?$/, '').replace(/\/+$/, '');
       }
-      try {
-        const res = await fetch(`${bridgeBase}/status`, { cache: 'no-store' });
-        if (!res.ok) throw new Error('offline');
-        const data = await res.json();
-        if (mounted) {
-          setBridgeStatus({
-            online: data.status === 'online',
-            isBroadcasting: Boolean(data.isBroadcasting),
-            audioListeners: Number(data.listenersCount || 0),
-            bitrate: Number(data.bitrate || 128),
-            hlsReady: Boolean(data.hlsReady),
-            broadcastTarget:
-              data.broadcastTarget === 'external' || data.broadcastTarget === 'both'
-                ? data.broadcastTarget
-                : 'nexo',
-            externalRadioName: String(data.externalRadioName || 'Radio Exodus'),
-            externalConfigured: Boolean(data.externalConfigured),
-            externalRelayStatus: data.externalRelayStatus || 'idle',
-            externalRelayError: data.externalRelayError || null,
-          });
-        }
-      } catch {
-        if (mounted) {
-          setBridgeStatus((prev) => ({ ...prev, online: false, isBroadcasting: false }));
-        }
+      return '';
+    };
+
+    const probeBridge = async (bridgeBase: string) => {
+      const res = await fetch(`${bridgeBase}/status`, { cache: 'no-store' });
+      if (!res.ok) throw new Error('offline');
+      const data = await res.json();
+      if (mounted) {
+        setBridgeStatus({
+          online: data.status === 'online',
+          isBroadcasting: Boolean(data.isBroadcasting),
+          audioListeners: Number(data.listenersCount || 0),
+          bitrate: Number(data.bitrate || 128),
+          hlsReady: Boolean(data.hlsReady),
+          broadcastTarget:
+            data.broadcastTarget === 'external' || data.broadcastTarget === 'both'
+              ? data.broadcastTarget
+              : 'nexo',
+          externalRadioName: String(data.externalRadioName || 'Radio Exodus'),
+          externalConfigured: Boolean(data.externalConfigured),
+          externalRelayStatus: data.externalRelayStatus || 'idle',
+          externalRelayError: data.externalRelayError || null,
+        });
       }
     };
 
-    checkBridge();
-    const timer = setInterval(checkBridge, 5000);
+    const checkBridge = async (forceRefreshSupabase = false) => {
+      if (forceRefreshSupabase && mounted) setIsCheckingBridge(true);
+      try {
+        let bridgeBase = extractBridgeBase(radioStore.getStationState()?.current_song_url);
+
+        if (forceRefreshSupabase || !bridgeBase) {
+          const fresh = await radioStore.refreshStationStateFromSupabase();
+          bridgeBase = extractBridgeBase(fresh?.current_song_url);
+        }
+
+        if (bridgeBase) {
+          try {
+            await probeBridge(bridgeBase);
+            return;
+          } catch {
+            // Cached tunnel URL failed — re-fetch latest tunnel URL from Supabase in case iniciar-radio.bat was just started
+            const fresh = await radioStore.refreshStationStateFromSupabase();
+            const freshBase = extractBridgeBase(fresh?.current_song_url);
+            if (freshBase && freshBase !== bridgeBase) {
+              try {
+                await probeBridge(freshBase);
+                return;
+              } catch {
+                // New tunnel might still be propagating DNS; will retry in 5s
+              }
+            }
+          }
+        }
+
+        if (mounted) {
+          setBridgeStatus((prev) => ({ ...prev, online: false, isBroadcasting: false, audioListeners: 0 }));
+        }
+      } finally {
+        if (forceRefreshSupabase && mounted) setIsCheckingBridge(false);
+      }
+    };
+
+    checkBridgeRef.current = () => checkBridge(true);
+
+    checkBridge(false);
+    const timer = setInterval(() => checkBridge(false), 5000);
     return () => {
       mounted = false;
       clearInterval(timer);
@@ -392,26 +426,31 @@ export default function StudioDashboardPage() {
             </div>
           )}
 
-          {/* Real-time Antena / Tunnel Health Pill */}
-          <div
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-semibold ${
+          {/* Real-time Antena / Tunnel Health Pill (clickable to force instant reconnect) */}
+          <button
+            type="button"
+            onClick={() => checkBridgeRef.current?.()}
+            disabled={isCheckingBridge}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-semibold transition-all cursor-pointer active:scale-95 ${
               bridgeStatus.online
-                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
-                : 'bg-rose-500/10 border-rose-500/30 text-rose-400'
+                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/20'
+                : 'bg-rose-500/10 border-rose-500/30 text-rose-400 hover:bg-rose-500/20'
             }`}
             title={
               bridgeStatus.online
-                ? `Puente conectado (${bridgeStatus.bitrate}k MP3${bridgeStatus.hlsReady ? ' + Apple HLS' : ''})`
-                : 'Abre iniciar-radio.bat en tu PC para encender la antena'
+                ? `Puente conectado (${bridgeStatus.bitrate}k MP3${bridgeStatus.hlsReady ? ' + Apple HLS' : ''}) · Clic para refrescar`
+                : 'Abre iniciar-radio.bat en tu PC y haz clic aquí para buscar la antena al instante'
             }
           >
             {bridgeStatus.online ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
             <span>
-              {bridgeStatus.online
+              {isCheckingBridge
+                ? 'Buscando antena...'
+                : bridgeStatus.online
                 ? `Antena Online (${bridgeStatus.bitrate}k${bridgeStatus.hlsReady ? ' + iOS' : ''})`
-                : 'Antena Apagada (Abre iniciar-radio.bat)'}
+                : 'Antena Apagada (Clic para reconectar)'}
             </span>
-          </div>
+          </button>
 
           {/* Interactive Listeners Badge */}
           <button

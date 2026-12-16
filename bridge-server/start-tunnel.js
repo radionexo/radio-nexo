@@ -29,6 +29,25 @@ const envVars = loadEnvFile(ENV_LOCAL_PATH);
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || envVars.NEXT_PUBLIC_SUPABASE_URL;
 const SUPABASE_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || envVars.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
+function verifyTunnelReachable(bridgeUrl, attempt = 1) {
+  if (isShuttingDown || attempt > 8) return;
+  const req = https.get(`${bridgeUrl}/status`, { timeout: 4000 }, (res) => {
+    res.resume();
+    if (res.statusCode === 200) {
+      console.log(`  🟢 [Verificado] Antena pública respondiendo en vivo (${bridgeUrl}/status)\n`);
+    } else {
+      setTimeout(() => verifyTunnelReachable(bridgeUrl, attempt + 1), 2500);
+    }
+  });
+  req.on('error', () => {
+    setTimeout(() => verifyTunnelReachable(bridgeUrl, attempt + 1), 2500);
+  });
+  req.on('timeout', () => {
+    req.destroy();
+    setTimeout(() => verifyTunnelReachable(bridgeUrl, attempt + 1), 2500);
+  });
+}
+
 function syncBridgeUrlToSupabase(bridgeUrl) {
   if (!SUPABASE_URL || !SUPABASE_KEY) {
     console.warn('[Sync] Faltan NEXT_PUBLIC_SUPABASE_URL o NEXT_PUBLIC_SUPABASE_ANON_KEY en .env.local');
@@ -63,6 +82,7 @@ function syncBridgeUrlToSupabase(bridgeUrl) {
         console.log('  🎙️  Ya puedes abrir radionexo.co/studio y darle ENTRAR AL AIRE');
         console.log('  ⚠️  Deja esta ventana abierta mientras transmites.');
         console.log('==============================================================\n');
+        setTimeout(() => verifyTunnelReachable(bridgeUrl, 1), 2000);
       } else {
         console.error(`[Sync] Error actualizando Supabase (HTTP ${res.statusCode})`);
       }
