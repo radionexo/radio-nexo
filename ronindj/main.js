@@ -38,6 +38,10 @@ const SUPABASE_URL = envVars.NEXT_PUBLIC_SUPABASE_URL || '';
 const SUPABASE_KEY = envVars.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
 const EXTERNAL_RADIO_NAME = envVars.EXTERNAL_RADIO_NAME || 'Radio Exodus';
 const TUNNEL_URL = envVars.CLOUDFLARE_TUNNEL_URL || 'https://antena.radionexo.co';
+const LIVE_LOCK_ROW_ID = '77777777-7777-4777-8777-777777777777';
+const LOCK_TTL_MS = 45000;
+
+let activeSessionDj = null; // { email, name } of DJ holding broadcast lock in this window
 
 // Parse "Artist - Title" cleanly from filename
 function parseTrackMeta(fileName) {
@@ -223,6 +227,156 @@ function localBridgeRequest(method, route, payload) {
   });
 }
 
+// Generic Supabase HTTPS JSON helper
+function supabaseRequest(method, pathWithQuery, bodyObj, extraHeaders = {}) {
+  return new Promise((resolve) => {
+    if (!SUPABASE_URL || !SUPABASE_KEY) {
+      return resolve({ ok: false, status: 0, error: 'Supabase no está configurado en .env.local' });
+    }
+    const endpoint = new URL(pathWithQuery, SUPABASE_URL);
+    const body = bodyObj ? JSON.stringify(bodyObj) : null;
+    const headers = {
+      apikey: SUPABASE_KEY,
+      Authorization: `Bearer ${SUPABASE_KEY}`,
+      ...extraHeaders,
+    };
+    if (body) {
+      headers['Content-Type'] = 'application/json';
+      headers['Content-Length'] = Buffer.byteLength(body);
+    }
+
+    const req = https.request(endpoint, { method, timeout: 6000, headers }, (res) => {
+      let data = '';
+      res.on('data', (c) => (data += c));
+      res.on('end', () => {
+        let parsed = data;
+        try {
+          parsed = data ? JSON.parse(data) : null;
+        } catch {}
+        resolve({
+          ok: res.statusCode >= 200 && res.statusCode < 300,
+          status: res.statusCode,
+          data: parsed,
+        });
+      });
+    });
+    req.on('error', (err) => resolve({ ok: false, status: 0, error: err.message }));
+    req.on('timeout', () => {
+      req.destroy();
+      resolve({ ok: false, status: 0, error: 'timeout' });
+    });
+    if (body) req.write(body);
+    req.end();
+  });
+}
+
+// Supabase Auth Login (same credentials as radionexo.co/studio)
+async function supabaseLogin(email, password) {
+  const res = await supabaseRequest(
+    'POST',
+    '/auth/v1/token?grant_type=password',
+    { email: String(email || '').trim(), password: String(password || '') }
+  );
+  if (!res.ok || !res.data?.user) {
+    const msg =
+      res.data?.error_description || res.data?.msg || res.error || 'Correo o contraseña incorrectos.';
+    return {
+      ok: false,
+      error: /invalid login credentials/i.test(msg)
+        ? 'Correo o contraseña incorrectos.'
+        : msg,
+    };
+  }
+  const user = res.data.user;
+  const name =
+    user.user_metadata?.name ||
+    (user.email ? user.email.split('@')[0] : 'Locutor NEXO');
+  return {
+    ok: true,
+    user: { id: user.id, email: user.email, name },
+  };
+}
+
+// Broadcast Lock (prevents 2 DJs from transmitting simultaneously and colliding)
+async function readBroadcastLock() {
+  const res = await supabaseRequest(
+    'GET',
+    `/rest/v1/playlists?id=eq.${LIVE_LOCK_ROW_ID}&select=id,description`
+  );
+  if (!res.ok || !Array.isArray(res.data) || !res.data.length) return null;
+  try {
+    return JSON.parse(res.data[0].description || '{}');
+  } catch {
+    return null;
+  }
+}
+
+async function writeBroadcastLock(lockPayload) {
+  const row = {
+    id: LIVE_LOCK_ROW_ID,
+    name: '__RONINDJ_LIVE_LOCK__',
+    description: JSON.stringify(lockPayload),
+  };
+  return supabaseRequest('POST', '/rest/v1/playlists?on_conflict=id', row, {
+    Prefer: 'resolution=merge-duplicates,return=minimal',
+  });
+}
+
+async function acquireBroadcastLock(dj) {
+  const current = await readBroadcastLock();
+  const now = Date.now();
+  if (
+    current &&
+    current.active &&
+    current.heartbeatAt &&
+    now - current.heartbeatAt < LOCK_TTL_MS &&
+    current.djEmail &&
+    current.djEmail !== dj.email
+  ) {
+    return {
+      ok: false,
+      lockedBy: current.djName || current.djEmail,
+      error: `Cabina ocupada: ${current.djName || current.djEmail} está transmitiendo en vivo en este momento.`,
+    };
+  }
+
+  activeSessionDj = dj;
+  await writeBroadcastLock({
+    active: true,
+    djEmail: dj.email,
+    djName: dj.name,
+    heartbeatAt: now,
+  });
+  return { ok: true };
+}
+
+async function heartbeatBroadcastLock(dj) {
+  if (!dj || !dj.email) return { ok: false };
+  activeSessionDj = dj;
+  await writeBroadcastLock({
+    active: true,
+    djEmail: dj.email,
+    djName: dj.name,
+    heartbeatAt: Date.now(),
+  });
+  return { ok: true };
+}
+
+async function releaseBroadcastLock(dj) {
+  const target = dj || activeSessionDj;
+  activeSessionDj = null;
+  const current = await readBroadcastLock();
+  if (!current || !target || current.djEmail === target.email) {
+    await writeBroadcastLock({
+      active: false,
+      djEmail: '',
+      djName: '',
+      heartbeatAt: 0,
+    });
+  }
+  return { ok: true };
+}
+
 // Sync Now Playing title/artist to Supabase + Radio Exodus Icecast metadata
 async function syncNowPlaying(title, artist) {
   const cleanTitle = (title || 'RoninDJ EN VIVO').trim().slice(0, 80);
@@ -353,7 +507,24 @@ app.whenReady().then(async () => {
     syncNowPlaying(title, artist)
   );
 
+  ipcMain.handle('auth:login', (_evt, { email, password }) =>
+    supabaseLogin(email, password)
+  );
+
+  ipcMain.handle('lock:acquire', (_evt, dj) => acquireBroadcastLock(dj));
+  ipcMain.handle('lock:heartbeat', (_evt, dj) => heartbeatBroadcastLock(dj));
+  ipcMain.handle('lock:release', (_evt, dj) => releaseBroadcastLock(dj));
+  ipcMain.handle('lock:status', () => readBroadcastLock());
+
   createWindow();
+});
+
+app.on('before-quit', async () => {
+  if (activeSessionDj) {
+    try {
+      await releaseBroadcastLock(activeSessionDj);
+    } catch {}
+  }
 });
 
 app.on('window-all-closed', () => {

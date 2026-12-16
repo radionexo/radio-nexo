@@ -40,8 +40,12 @@
     </div>
 
     <div style="display:flex; gap:6px; align-items:center;">
+      <span id="dj-user-badge" class="dj-badge" title="Locutor conectado">🎧 DJ</span>
       <button id="btn-midi-status" class="btn-icon" title="Controlador DJ USB (MIDI) y Audífonos (Cue)">
         🎛️ Audio / MIDI
+      </button>
+      <button id="btn-logout" class="btn-icon" title="Cerrar sesión en RoninDJ">
+        Salir
       </button>
     </div>
   </header>
@@ -303,6 +307,40 @@
         </div>
       </div>
     </div>
+  </div>
+
+  <!-- RONINDJ SUPABASE LOGIN GATE -->
+  <div class="login-overlay" id="login-overlay">
+    <form class="login-card" id="login-form">
+      <div style="display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;">
+        <div class="brand-badge" style="width:46px;height:46px;font-size:22px;border-radius:14px;">R</div>
+        <h2 style="font-size:20px;font-weight:900;letter-spacing:0.06em;color:#fff;">RONINDJ</h2>
+        <p style="font-size:11px;color:var(--gold);letter-spacing:0.14em;text-transform:uppercase;font-weight:700;">
+          Acceso Exclusivo Locutores · Radio Nexo
+        </p>
+      </div>
+
+      <div id="login-error" class="login-error"></div>
+
+      <div class="modal-field">
+        <label style="color:var(--muted);font-weight:700;">Correo de locutor (Supabase)</label>
+        <input type="email" id="login-email" class="login-input" placeholder="tu@correo.com" required />
+      </div>
+
+      <div class="modal-field">
+        <label style="color:var(--muted);font-weight:700;">Contraseña</label>
+        <input type="password" id="login-password" class="login-input" placeholder="••••••••••••" required />
+      </div>
+
+      <button type="submit" id="btn-login-submit" class="btn-onair" style="justify-content:center;padding:11px;font-size:12px;">
+        INICIAR SESIÓN EN CABINA
+      </button>
+
+      <p style="font-size:10px;color:var(--muted);text-align:center;line-height:1.4;">
+        Usa la misma cuenta de <strong>radionexo.co/studio</strong>.<br />
+        Protección anti-conflicto: solo 1 DJ puede transmitir al aire a la vez.
+      </p>
+    </form>
   </div>
 
   <div class="toast" id="toast"></div>

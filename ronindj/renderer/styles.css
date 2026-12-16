@@ -792,6 +792,70 @@ body {
 }
 .toast.show { opacity: 1; }
 
+/* LOGIN OVERLAY */
+.login-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  background: radial-gradient(circle at top center, #181d2b 0%, #07080b 65%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+.login-overlay.hidden { display: none; }
+
+.login-card {
+  width: 390px;
+  max-width: 94vw;
+  background: #10121a;
+  border: 1px solid rgba(229, 180, 95, 0.3);
+  border-radius: 20px;
+  padding: 28px 26px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.85);
+}
+
+.login-input {
+  width: 100%;
+  background: #08090d;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  color: #fff;
+  font-size: 13px;
+  outline: none;
+}
+.login-input:focus { border-color: var(--gold); }
+
+.login-error {
+  display: none;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(244, 63, 94, 0.14);
+  border: 1px solid rgba(244, 63, 94, 0.4);
+  color: #fda4af;
+  font-size: 11px;
+  font-weight: 600;
+  text-align: center;
+}
+.login-error.show { display: block; }
+
+.dj-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  border-radius: 9px;
+  background: rgba(229, 180, 95, 0.1);
+  border: 1px solid rgba(229, 180, 95, 0.25);
+  color: var(--gold-bright);
+  font-size: 11px;
+  font-weight: 700;
+}
+
 ::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.14); border-radius: 99px; }

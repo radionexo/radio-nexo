@@ -9,4 +9,9 @@ contextBridge.exposeInMainWorld('roninAPI', {
   startBridge: () => ipcRenderer.invoke('bridge:start'),
   updateNowPlaying: (title, artist) =>
     ipcRenderer.invoke('radio:updateNowPlaying', { title, artist }),
+  login: (email, password) => ipcRenderer.invoke('auth:login', { email, password }),
+  acquireBroadcastLock: (dj) => ipcRenderer.invoke('lock:acquire', dj),
+  heartbeatBroadcastLock: (dj) => ipcRenderer.invoke('lock:heartbeat', dj),
+  releaseBroadcastLock: (dj) => ipcRenderer.invoke('lock:release', dj),
+  getBroadcastLockStatus: () => ipcRenderer.invoke('lock:status'),
 });

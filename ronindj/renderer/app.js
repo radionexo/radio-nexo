@@ -13,6 +13,70 @@
   let searchQuery = '';
   let selectedMicId = localStorage.getItem('ronindj_mic_id') || '';
   let selectedCueOutId = localStorage.getItem('ronindj_cue_out_id') || '';
+  let currentDj = null;
+  let lockHeartbeatTimer = null;
+
+  try {
+    const savedDj = localStorage.getItem('ronindj_dj_user');
+    if (savedDj) currentDj = JSON.parse(savedDj);
+  } catch {}
+
+  const loginOverlay = document.getElementById('login-overlay');
+  const loginForm = document.getElementById('login-form');
+  const loginError = document.getElementById('login-error');
+  const djBadge = document.getElementById('dj-user-badge');
+
+  function applyAuthUI() {
+    if (currentDj && currentDj.email) {
+      loginOverlay.classList.add('hidden');
+      djBadge.textContent = `🎧 ${currentDj.name || currentDj.email.split('@')[0]}`;
+      djBadge.title = `Sesión iniciada: ${currentDj.email}`;
+    } else {
+      loginOverlay.classList.remove('hidden');
+    }
+  }
+  applyAuthUI();
+
+  loginForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    loginError.classList.remove('show');
+    const btn = document.getElementById('btn-login-submit');
+    btn.disabled = true;
+    btn.textContent = 'VERIFICANDO...';
+
+    const email = document.getElementById('login-email').value.trim();
+    const password = document.getElementById('login-password').value;
+    const res = await api.login(email, password);
+
+    btn.disabled = false;
+    btn.textContent = 'INICIAR SESIÓN EN CABINA';
+
+    if (!res.ok) {
+      loginError.textContent = res.error || 'No se pudo iniciar sesión.';
+      loginError.classList.add('show');
+      return;
+    }
+
+    currentDj = res.user;
+    localStorage.setItem('ronindj_dj_user', JSON.stringify(currentDj));
+    applyAuthUI();
+    showToast(`Bienvenido a RoninDJ, ${currentDj.name}`);
+  });
+
+  document.getElementById('btn-logout').addEventListener('click', async () => {
+    if (engine.isBroadcasting) {
+      engine.stopBroadcast();
+    }
+    if (currentDj) {
+      await api.releaseBroadcastLock(currentDj);
+    }
+    clearInterval(lockHeartbeatTimer);
+    currentDj = null;
+    localStorage.removeItem('ronindj_dj_user');
+    document.getElementById('login-password').value = '';
+    applyAuthUI();
+    showToast('Sesión cerrada correctamente');
+  });
   let showRemaining = { A: false, B: false };
   const lastTimeText = { A: '', B: '' };
   const waveCache = { A: null, B: null }; // Offscreen static waveform bitmap cache
@@ -464,17 +528,52 @@
   });
 
   // =========================================================================
-  // 5. LIVE BROADCAST (RADIO NEXO + RADIO EXODUS)
+  // 5. LIVE BROADCAST (RADIO NEXO + RADIO EXODUS + ANTI-CONFLICT LOCK)
   // =========================================================================
   const btnOnAir = document.getElementById('btn-onair');
-  btnOnAir.addEventListener('click', () => {
-    if (engine.isBroadcasting) engine.stopBroadcast();
-    else engine.startBroadcast();
+  btnOnAir.addEventListener('click', async () => {
+    if (!currentDj || !currentDj.email) {
+      applyAuthUI();
+      showToast('Inicia sesión para transmitir al aire');
+      return;
+    }
+
+    if (engine.isBroadcasting) {
+      engine.stopBroadcast();
+      clearInterval(lockHeartbeatTimer);
+      await api.releaseBroadcastLock(currentDj);
+      showToast('Transmisión detenida · Cabina libre');
+      return;
+    }
+
+    // Acquire exclusive live lock before connecting so 2 DJs never collide
+    const lockRes = await api.acquireBroadcastLock(currentDj);
+    if (!lockRes.ok) {
+      showToast(`⛔ ${lockRes.error}`);
+      return;
+    }
+
+    const started = await engine.startBroadcast();
+    if (!started) {
+      await api.releaseBroadcastLock(currentDj);
+      return;
+    }
+
+    clearInterval(lockHeartbeatTimer);
+    lockHeartbeatTimer = setInterval(() => {
+      if (engine.isBroadcasting && currentDj) {
+        api.heartbeatBroadcastLock(currentDj);
+      }
+    }, 15000);
   });
 
   engine.on('broadcastState', ({ active }) => {
     btnOnAir.classList.toggle('live', active);
     document.getElementById('onair-label').textContent = active ? 'AL AIRE · DETENER' : 'TRANSMITIR EN VIVO';
+    if (!active) {
+      clearInterval(lockHeartbeatTimer);
+      if (currentDj) api.releaseBroadcastLock(currentDj);
+    }
   });
 
   engine.on('nowPlayingSynced', (track) => {
