@@ -635,9 +635,15 @@
   // 6. AUDIO DEVICES, HEADPHONES CUE & MIDI SETTINGS MODAL
   // =========================================================================
   const modal = document.getElementById('settings-modal');
-  document.getElementById('btn-midi-status').addEventListener('click', async () => {
+  const openAudioModal = async () => {
     modal.classList.add('open');
     await populateAudioDevices();
+  };
+  document.getElementById('btn-midi-status').addEventListener('click', openAudioModal);
+  document.getElementById('btn-mic-cfg').addEventListener('click', openAudioModal);
+  document.getElementById('btn-refresh-devices').addEventListener('click', async () => {
+    await populateAudioDevices();
+    showToast('🔄 Lista de micrófonos y audífonos actualizada');
   });
   document.getElementById('btn-close-modal').addEventListener('click', () => {
     engine.midiLearnAction = null;
@@ -819,6 +825,7 @@
   const vuAEl = document.getElementById('vu-A');
   const vuBEl = document.getElementById('vu-B');
   const vuMEl = document.getElementById('vu-M');
+  const modalMicVuEl = document.getElementById('modal-mic-vu');
 
   let frameCounter = 0;
 
@@ -843,6 +850,9 @@
       vuAEl.style.height = `${engine.deckA.getVuLevel()}%`;
       vuBEl.style.height = `${engine.deckB.getVuLevel()}%`;
       vuMEl.style.height = `${engine.getMasterVu()}%`;
+      if (modalMicVuEl && modal.classList.contains('open')) {
+        modalMicVuEl.style.width = `${engine.getMicVu()}%`;
+      }
     }
 
     updateDeckTime(engine.deckA, timeAEl);

@@ -142,6 +142,7 @@
       <!-- MIC + AUTO-DUCKING TALKOVER -->
       <div class="mic-strip">
         <button id="btn-mic" class="mic-btn">🎙️ MIC</button>
+        <button id="btn-mic-cfg" class="mic-btn" title="Elegir micrófono de entrada">⚙</button>
         <button id="btn-talkover" class="mic-btn" title="Baja la música automáticamente mientras hablas">TALKOVER</button>
         <input type="range" id="vol-mic" min="0" max="1.5" step="0.05" value="1" style="flex:1;height:4px;accent-color:#fb7185;" title="Volumen Micrófono" />
       </div>
@@ -276,8 +277,14 @@
       </div>
 
       <div class="modal-field">
-        <label>🎙️ Entrada de Micrófono / Consola</label>
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <label>🎙️ Entrada de Micrófono / Consola</label>
+          <button id="btn-refresh-devices" class="load-btn" type="button" title="Volver a detectar micrófonos y audífonos USB">↻ Detectar</button>
+        </div>
         <select id="select-mic"></select>
+        <div style="height:6px;background:#090a0d;border-radius:99px;overflow:hidden;border:1px solid var(--border);margin-top:2px;">
+          <div id="modal-mic-vu" style="height:100%;width:0%;background:linear-gradient(90deg,#10b981,#f59e0b,#ef4444);transition:width 0.06s linear;"></div>
+        </div>
       </div>
 
       <div class="modal-field">
