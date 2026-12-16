@@ -205,7 +205,7 @@ class RadioStore {
           try {
             const { data } = await supabase
               .from('station_state')
-              .select('is_live,is_mic_active,current_song_title,current_song_artist,current_song_url,updated_at')
+              .select('is_live,is_mic_active,current_song_title,current_song_artist,current_song_url,discord_url,updated_at')
               .eq('id', 'current')
               .maybeSingle();
             if (!data) return;
@@ -214,9 +214,13 @@ class RadioStore {
               data.current_song_title !== current.current_song_title ||
               data.current_song_artist !== current.current_song_artist ||
               data.current_song_url !== current.current_song_url ||
+              (data.discord_url && data.discord_url !== current.discord_url) ||
               data.is_live !== current.is_live;
             if (changed) {
               const merged = { ...current, ...data };
+              if (data.discord_url) {
+                localStorage.setItem(DISCORD_KEY, data.discord_url);
+              }
               localStorage.setItem(STATE_KEY, JSON.stringify(merged));
               this.notify();
             }
@@ -1355,10 +1359,14 @@ class RadioStore {
 
   public setDiscordUrl(url: string): StationState {
     const cleanUrl = url.trim() || 'https://discord.gg/9AksstuAC';
+    // IMPORTANT: Call updateStationState BEFORE writing DISCORD_KEY so
+    // updateStationState detects partial.discord_url !== current.discord_url
+    // and persists + broadcasts the new Discord link to Supabase and all listeners!
+    const updated = this.updateStationState({ discord_url: cleanUrl });
     if (typeof window !== 'undefined') {
       localStorage.setItem(DISCORD_KEY, cleanUrl);
     }
-    return this.updateStationState({ discord_url: cleanUrl });
+    return updated;
   }
 
   public setListenersCount(count: number) {
