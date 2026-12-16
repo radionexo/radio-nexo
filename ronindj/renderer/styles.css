@@ -702,6 +702,12 @@ body {
   gap: 4px;
 }
 
+.lib-panel.drag-over {
+  outline: 2px dashed var(--gold);
+  outline-offset: -3px;
+  background: #181c28;
+}
+
 .queue-item {
   display: flex;
   align-items: center;
@@ -711,7 +717,9 @@ body {
   border-radius: 8px;
   background: rgba(255, 255, 255, 0.04);
   font-size: 11px;
+  cursor: grab;
 }
+.queue-item:hover { background: rgba(255, 255, 255, 0.09); }
 .queue-item span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; }
 .queue-del {
   border: none;

@@ -194,12 +194,32 @@
     if (!row) return;
     const trk = allTracks.find((x) => x.id === row.dataset.id);
     if (!trk) return;
-    const targetDeck = !engine.deckA.isPlaying ? engine.deckA : !engine.deckB.isPlaying ? engine.deckB : engine.deckA;
-    targetDeck.loadTrack(trk);
-    showToast(`Cargado en Deck ${targetDeck.id}: ${trk.title}`);
+
+    // Smart double-click: if Auto-DJ is ON, send straight to Auto-DJ queue (and start playing if idle)
+    if (engine.autoDjEnabled) {
+      if (!engine.deckA.isPlaying && !engine.deckB.isPlaying) {
+        engine.setCrossfader(-1);
+        engine.deckA.loadTrack(trk).then(() => engine.deckA.play());
+        showToast(`▶ Reproduciendo en Deck A: ${trk.title}`);
+      } else {
+        engine.addToQueue(trk);
+        showToast(`🤖 + Cola Auto-DJ: ${trk.title}`);
+      }
+      return;
+    }
+
+    // If Auto-DJ is OFF: load into idle deck (and auto-play if both decks are stopped)
+    if (!engine.deckA.isPlaying && !engine.deckB.isPlaying) {
+      engine.deckA.loadTrack(trk).then(() => engine.deckA.play());
+      showToast(`▶ Reproduciendo en Deck A: ${trk.title}`);
+    } else {
+      const targetDeck = !engine.deckA.isPlaying ? engine.deckA : !engine.deckB.isPlaying ? engine.deckB : engine.deckA;
+      targetDeck.loadTrack(trk);
+      showToast(`Cargado listo en Deck ${targetDeck.id}: ${trk.title}`);
+    }
   });
 
-  // Drag & Drop tracks directly onto Deck A or Deck B
+  // Drag & Drop tracks directly onto Deck A, Deck B, OR the Auto-DJ Queue panel
   trackListEl.addEventListener('dragstart', (e) => {
     const row = e.target.closest('.track-row');
     if (row && e.dataTransfer) {
@@ -225,6 +245,36 @@
       }
     });
   });
+
+  // Drop tracks straight onto the Auto-DJ / Queue panel (works anywhere on the right panel!)
+  const queueListEl = document.getElementById('queue-list');
+  const queuePanel = queueListEl.closest('.lib-panel');
+  if (queuePanel) {
+    queuePanel.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      queuePanel.classList.add('drag-over');
+    });
+    queuePanel.addEventListener('dragleave', (e) => {
+      if (!queuePanel.contains(e.relatedTarget)) {
+        queuePanel.classList.remove('drag-over');
+      }
+    });
+    queuePanel.addEventListener('drop', (e) => {
+      e.preventDefault();
+      queuePanel.classList.remove('drag-over');
+      const trkId = e.dataTransfer?.getData('text/plain');
+      if (!trkId) return;
+      const trk = allTracks.find((x) => x.id === trkId);
+      if (trk) {
+        engine.addToQueue(trk);
+        // Auto-start if Auto-DJ is ON and nothing is playing
+        if (engine.autoDjEnabled && !engine.deckA.isPlaying && !engine.deckB.isPlaying) {
+          engine.setAutoDj(true);
+        }
+        showToast(`🤖 Agregada a Auto-DJ: ${trk.title}`);
+      }
+    });
+  }
 
   // Debounced search (80ms)
   let searchDebounce = null;
@@ -482,20 +532,37 @@
   function renderQueue(queue) {
     const el = document.getElementById('queue-list');
     if (!queue.length) {
-      el.innerHTML = `<div style="padding:16px;text-align:center;font-size:11px;color:var(--muted);">Agrega canciones con <strong>+Cola</strong> para usar Auto-DJ</div>`;
+      el.innerHTML = `<div style="padding:18px 10px;text-align:center;font-size:11px;color:var(--muted);line-height:1.5;">Arrastra canciones aquí o haz <strong>doble clic</strong> con Auto-DJ encendido</div>`;
       return;
     }
     el.innerHTML = queue
       .map(
         (t, idx) => `
-      <div class="queue-item">
+      <div class="queue-item" draggable="true" data-qidx="${idx}" data-id="${t.id}" title="Doble clic para sonar ahora · Arrastra a Deck A o B">
         <span>${idx + 1}. ${escapeHtml(t.title)} — <em style="color:var(--muted)">${escapeHtml(t.artist)}</em></span>
         <button class="queue-del" data-rm="${idx}">✕</button>
       </div>`
       )
       .join('');
     el.querySelectorAll('.queue-del').forEach((btn) => {
-      btn.addEventListener('click', () => engine.removeFromQueue(parseInt(btn.dataset.rm, 10)));
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        engine.removeFromQueue(parseInt(btn.dataset.rm, 10));
+      });
+    });
+    el.querySelectorAll('.queue-item').forEach((item) => {
+      item.addEventListener('dragstart', (e) => {
+        if (e.dataTransfer) e.dataTransfer.setData('text/plain', item.dataset.id);
+      });
+      item.addEventListener('dblclick', () => {
+        const idx = parseInt(item.dataset.qidx, 10);
+        const trk = engine.autoDjQueue[idx];
+        if (!trk) return;
+        engine.removeFromQueue(idx);
+        const targetDeck = !engine.deckA.isPlaying ? engine.deckA : !engine.deckB.isPlaying ? engine.deckB : engine.deckA;
+        targetDeck.loadTrack(trk).then(() => targetDeck.play());
+        showToast(`▶ Sonando en Deck ${targetDeck.id}: ${trk.title}`);
+      });
     });
   }
   renderQueue([]);
