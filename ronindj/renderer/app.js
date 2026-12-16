@@ -431,7 +431,7 @@
     else if (k === 'i') { engine.syncDeck('B'); refreshDeckUI('B'); }
     else if (e.key === 'ArrowLeft') { e.preventDefault(); engine.setCrossfader(engine.crossfader - 0.12); }
     else if (e.key === 'ArrowRight') { e.preventDefault(); engine.setCrossfader(engine.crossfader + 0.12); }
-    else if (e.code === 'Space') { e.preventDefault(); engine.setTalkover(!engine.talkoverActive); }
+    else if (e.code === 'Space') { e.preventDefault(); engine.setTalkover(!engine.talkoverActive, selectedMicId); }
     else if (fxKeys[e.key]) { engine.playFx(fxKeys[e.key]); }
   });
 
@@ -462,7 +462,7 @@
 
   document.getElementById('btn-mic').addEventListener('click', () => engine.toggleMic(selectedMicId));
   document.getElementById('btn-talkover').addEventListener('click', () => {
-    engine.setTalkover(!engine.talkoverActive);
+    engine.setTalkover(!engine.talkoverActive, selectedMicId);
   });
   document.getElementById('vol-mic').addEventListener('input', (e) => {
     engine.setMicVolume(parseFloat(e.target.value));

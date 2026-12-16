@@ -682,11 +682,37 @@ class RoninDJEngine {
     }
   }
 
-  setTalkover(active) {
-    this.talkoverActive = Boolean(active);
-    if (this.musicBus && this.ctx) {
-      const targetGain = this.talkoverActive ? 0.3 : 1.0;
-      this.musicBus.gain.setTargetAtTime(targetGain, this.ctx.currentTime, this.talkoverActive ? 0.08 : 0.18);
+  async setTalkover(active, deviceId) {
+    this.ensureAudioContext();
+    if (this.ctx.state === 'suspended') {
+      try { await this.ctx.resume(); } catch {}
+    }
+
+    const next = Boolean(active);
+    if (next) {
+      // Automatically turn ON microphone if it wasn't already active
+      if (!this.micActive) {
+        this._micAutoOpenedByTalkover = true;
+        await this.toggleMic(deviceId !== undefined ? deviceId : this.micDeviceId);
+        if (!this.micActive) return; // mic permission failed
+      }
+      this.talkoverActive = true;
+      if (this.musicBus && this.ctx) {
+        this.musicBus.gain.setTargetAtTime(0.28, this.ctx.currentTime, 0.08);
+      }
+    } else {
+      this.talkoverActive = false;
+      if (this.musicBus && this.ctx) {
+        this.musicBus.gain.setTargetAtTime(1.0, this.ctx.currentTime, 0.18);
+      }
+      // If Talkover auto-opened the mic, neatly close it again when Talkover ends
+      if (this._micAutoOpenedByTalkover && this.micActive) {
+        this._micAutoOpenedByTalkover = false;
+        this.micActive = false;
+        if (this.micGain && this.ctx) {
+          this.micGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.03);
+        }
+      }
     }
     this.emit('micState', { active: this.micActive, talkover: this.talkoverActive });
   }
