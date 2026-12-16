@@ -428,13 +428,15 @@ async function syncNowPlaying(title, artist) {
 }
 
 function createWindow() {
-  const iconPath = path.join(WORKSPACE_ROOT, 'public', 'isotipo_nexo.png');
+  const customIcon = path.join(__dirname, 'renderer', 'logo-djnexo.png');
+  const fallbackIcon = path.join(WORKSPACE_ROOT, 'public', 'isotipo_nexo.png');
+  const iconPath = fs.existsSync(customIcon) ? customIcon : fallbackIcon;
   mainWindow = new BrowserWindow({
     width: 1480,
     height: 920,
     minWidth: 1180,
     minHeight: 740,
-    title: 'RoninDJ — Consola Profesional · Radio Nexo',
+    title: 'DJ NEXO · RoninDJ — Consola Profesional · Radio Nexo',
     backgroundColor: '#090a0d',
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     autoHideMenuBar: true,
