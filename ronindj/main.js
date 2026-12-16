@@ -39,7 +39,7 @@ const SUPABASE_KEY = envVars.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
 const EXTERNAL_RADIO_NAME = envVars.EXTERNAL_RADIO_NAME || 'Radio Exodus';
 const TUNNEL_URL = envVars.CLOUDFLARE_TUNNEL_URL || 'https://antena.radionexo.co';
 const LIVE_LOCK_ROW_ID = '77777777-7777-4777-8777-777777777777';
-const LOCK_TTL_MS = 45000;
+const LOCK_TTL_MS = 180000; // 3 minutes auto-expiry safety
 
 let activeSessionDj = null; // { email, name } of DJ holding broadcast lock in this window
 

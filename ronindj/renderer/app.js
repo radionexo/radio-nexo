@@ -564,7 +564,7 @@
       if (engine.isBroadcasting && currentDj) {
         api.heartbeatBroadcastLock(currentDj);
       }
-    }, 15000);
+    }, 120000); // Every 2 minutes (ultra-low Supabase usage)
   });
 
   engine.on('broadcastState', ({ active }) => {
