@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Play, Pause, Volume2, Volume1, VolumeX, Music2, Share2, Check, Sparkles, Moon } from 'lucide-react';
 import { radioStore } from '@/lib/radioStore';
+import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import { reactionsBus, ReactionEmoji, LiveReactionEvent } from '@/lib/reactionsBus';
 import { liveInteractiveBus, OnAirDedication } from '@/lib/liveInteractiveBus';
 import { StationState } from '@/lib/types';
@@ -28,6 +29,39 @@ export default function PublicPlayer({ onOpenRequestModal }: PublicPlayerProps) 
   const [sleepSecondsLeft, setSleepSecondsLeft] = useState<number | null>(null);
   const [floatingReactions, setFloatingReactions] = useState<LiveReactionEvent[]>([]);
   const [onAirDedication, setOnAirDedication] = useState<OnAirDedication | null>(null);
+  const [liveDjName, setLiveDjName] = useState<string | null>(null);
+
+  // Fetch active live DJ name (from DJ NEXO / RoninDJ) on load & every 30s
+  useEffect(() => {
+    let mounted = true;
+    const fetchLiveDj = async () => {
+      if (!isSupabaseConfigured || !supabase) return;
+      try {
+        const { data } = await supabase
+          .from('playlists')
+          .select('description')
+          .eq('id', '77777777-7777-4777-8777-777777777777')
+          .maybeSingle();
+        if (!mounted) return;
+        if (data?.description) {
+          const parsed = JSON.parse(data.description);
+          const fresh =
+            Boolean(parsed?.active) &&
+            Boolean(parsed?.heartbeatAt) &&
+            Date.now() - Number(parsed.heartbeatAt) < 180000;
+          setLiveDjName(fresh && parsed.djName ? String(parsed.djName) : null);
+        } else {
+          setLiveDjName(null);
+        }
+      } catch {}
+    };
+    fetchLiveDj();
+    const timer = setInterval(fetchLiveDj, 30000);
+    return () => {
+      mounted = false;
+      clearInterval(timer);
+    };
+  }, []);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const isPlayingRef = useRef(false);
@@ -670,10 +704,14 @@ export default function PublicPlayer({ onOpenRequestModal }: PublicPlayerProps) 
           </span>
           <span
             className={`text-[11px] font-bold tracking-wider uppercase ${
-              isDjLive ? 'text-rose-400' : 'text-[#e5b45f]'
+              isDjLive || liveDjName ? 'text-rose-400' : 'text-[#e5b45f]'
             }`}
           >
-            {isDjLive ? '🔴 AL AIRE' : 'EN VIVO · RADIO NEXO'}
+            {liveDjName
+              ? `🔴 AL AIRE · 🎧 ${liveDjName}`
+              : isDjLive
+              ? '🔴 AL AIRE'
+              : 'EN VIVO · RADIO NEXO'}
           </span>
         </div>
 
