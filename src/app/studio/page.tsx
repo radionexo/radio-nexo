@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback, memo } from 'react';
 import Link from 'next/link';
 import {
   Mic,
@@ -15,6 +15,9 @@ import {
   Wifi,
   WifiOff,
   Type,
+  BellRing,
+  Activity,
+  RefreshCw,
 } from 'lucide-react';
 import { audioEngine } from '@/lib/audioEngine';
 import { radioStore } from '@/lib/radioStore';
@@ -27,7 +30,38 @@ import { OnlineListenersModal } from '@/components/studio/OnlineListenersModal';
 import { DiscordSettingsModal } from '@/components/studio/DiscordSettingsModal';
 import { StationState, OnlineListener } from '@/lib/types';
 
-function StudioMicVuMeter({ bars = 24 }: { bars?: number }) {
+// Pre-allocated static index arrays to avoid GC allocations at 20fps
+const VU_BARS = Array.from({ length: 24 }, (_, i) => i);
+const WAVE_BARS = Array.from({ length: 28 }, (_, i) => i);
+const EMPTY_SONGS: never[] = [];
+
+const formatAirTime = (totalSecs: number) => {
+  const h = Math.floor(totalSecs / 3600);
+  const m = Math.floor((totalSecs % 3600) / 60);
+  const s = Math.floor(totalSecs % 60);
+  return `${h < 10 ? '0' : ''}${h}:${m < 10 ? '0' : ''}${m}:${s < 10 ? '0' : ''}${s}`;
+};
+
+// Isolated Air Time Clock so 1-second ticks never re-render heavy sibling components
+const AirTimeClock = memo(function AirTimeClock({
+  className = 'text-2xl font-extrabold text-white font-mono tracking-wider drop-shadow-md',
+}: {
+  className?: string;
+}) {
+  const [secs, setSecs] = useState(() => audioEngine.getState().airTimeSeconds);
+
+  useEffect(() => {
+    const unsub = audioEngine.subscribe(() => {
+      const next = audioEngine.getState().airTimeSeconds;
+      setSecs((prev) => (prev === next ? prev : next));
+    });
+    return () => unsub();
+  }, []);
+
+  return <span className={className}>{formatAirTime(secs)}</span>;
+});
+
+const StudioMicVuMeter = memo(function StudioMicVuMeter() {
   const [level, setLevel] = useState(0);
 
   useEffect(() => {
@@ -42,16 +76,18 @@ function StudioMicVuMeter({ bars = 24 }: { bars?: number }) {
     return () => unsub();
   }, []);
 
+  const bars = VU_BARS.length;
+  const peakIdx = Math.floor(bars * 0.8);
+  const midIdx = Math.floor(bars * 0.55);
+
   return (
     <div className="h-2.5 w-full bg-neutral-900 rounded-full overflow-hidden flex gap-0.5 p-0.5">
-      {[...Array(bars)].map((_, i) => {
+      {VU_BARS.map((i) => {
         const isActive = (level / 100) * bars > i;
-        const peakIdx = Math.floor(bars * 0.8);
-        const midIdx = Math.floor(bars * 0.55);
         return (
           <div
             key={i}
-            className={`flex-1 rounded-sm transition-all duration-75 ${
+            className={`flex-1 rounded-sm transition-colors duration-75 ${
               isActive
                 ? i > peakIdx
                   ? 'bg-rose-500 shadow-sm shadow-rose-500/50'
@@ -65,33 +101,37 @@ function StudioMicVuMeter({ bars = 24 }: { bars?: number }) {
       })}
     </div>
   );
-}
+});
 
-function LiveWaveform({ isActive }: { isActive: boolean }) {
+const LiveWaveform = memo(function LiveWaveform({ isActive }: { isActive: boolean }) {
   const [micLevel, setMicLevel] = useState(0);
 
   useEffect(() => {
+    if (!isActive) {
+      setMicLevel(0);
+      return;
+    }
     let lastTime = 0;
     const unsub = audioEngine.subscribeLevels((lvl) => {
       const now = performance.now();
-      if (now - lastTime >= 50) {
+      if (now - lastTime >= 55) {
         lastTime = now;
         setMicLevel(lvl.mic);
       }
     });
     return () => unsub();
-  }, []);
+  }, [isActive]);
 
   return (
-    <div className="flex items-center justify-center gap-1.5 h-16 py-2">
-      {[...Array(32)].map((_, i) => {
+    <div className="flex items-center justify-center gap-1 h-12 py-1">
+      {WAVE_BARS.map((i) => {
         const heightPercent = isActive
-          ? Math.max(14, Math.min(100, (micLevel / 100) * 100 * (0.55 + Math.sin(i * 0.55) * 0.45)))
-          : 12;
+          ? Math.max(16, Math.min(100, (micLevel / 100) * 100 * (0.55 + Math.sin(i * 0.6) * 0.45)))
+          : 14;
         return (
           <div
             key={i}
-            className={`w-1.5 rounded-full transition-all duration-75 ${
+            className={`w-1 rounded-full transition-all duration-75 ${
               isActive ? 'bg-gradient-to-t from-rose-600 via-rose-400 to-[#e5b45f]' : 'bg-white/15'
             }`}
             style={{ height: `${heightPercent}%` }}
@@ -100,29 +140,40 @@ function LiveWaveform({ isActive }: { isActive: boolean }) {
       })}
     </div>
   );
-}
+});
+
+const MemoStudioChatHub = memo(StudioChatHub);
 
 const SOUNDBOARD_EFFECTS: {
   id: 'airhorn' | 'applause' | 'riser' | 'chime' | 'boom' | 'jingle';
   label: string;
   emoji: string;
+  keyHint: string;
 }[] = [
-  { id: 'airhorn', label: 'Airhorn DJ', emoji: '📯' },
-  { id: 'applause', label: 'Aplausos', emoji: '👏' },
-  { id: 'riser', label: 'Subida / Drop', emoji: '🚀' },
-  { id: 'chime', label: 'Campana', emoji: '🔔' },
-  { id: 'boom', label: 'Impacto Boom', emoji: '💥' },
-  { id: 'jingle', label: 'Jingle Nexo', emoji: '✨' },
+  { id: 'airhorn', label: 'Airhorn DJ', emoji: '📯', keyHint: '1' },
+  { id: 'applause', label: 'Aplausos', emoji: '👏', keyHint: '2' },
+  { id: 'riser', label: 'Subida', emoji: '🚀', keyHint: '3' },
+  { id: 'chime', label: 'Campana', emoji: '🔔', keyHint: '4' },
+  { id: 'boom', label: 'Boom', emoji: '💥', keyHint: '5' },
+  { id: 'jingle', label: 'Jingle Nexo', emoji: '✨', keyHint: '6' },
 ];
+
+type ConsoleTab = 'mixer' | 'push' | 'signal';
 
 export default function StudioDashboardPage() {
   const [stationState, setStationState] = useState<StationState>(radioStore.getStationState());
-  const [engineState, setEngineState] = useState(audioEngine.getState());
+  const [isMicOnAir, setIsMicOnAir] = useState(() => audioEngine.getState().isMicOnAir);
+  const [isBroadcasting, setIsBroadcasting] = useState(() => audioEngine.getState().isBroadcasting);
+  const [micVolume, setMicVolume] = useState(() => audioEngine.getState().micVolume);
+  const [masterVolume, setMasterVolume] = useState(() => audioEngine.getState().masterVolume);
+  const [micMode, setMicMode] = useState(() => audioEngine.getState().micMode);
+
   const [micError, setMicError] = useState('');
   const [isMicModalOpen, setIsMicModalOpen] = useState(false);
   const [isListenersModalOpen, setIsListenersModalOpen] = useState(false);
   const [isDiscordModalOpen, setIsDiscordModalOpen] = useState(false);
   const [onlineListeners, setOnlineListeners] = useState<OnlineListener[]>([]);
+  const [activeTab, setActiveTab] = useState<ConsoleTab>('mixer');
 
   // Live Show Title / Subtitle editor
   const [showTitleInput, setShowTitleInput] = useState(
@@ -145,6 +196,7 @@ export default function StudioDashboardPage() {
     externalConfigured: boolean;
     externalRelayStatus: 'idle' | 'connecting' | 'connected' | 'error';
     externalRelayError: string | null;
+    bridgeUrl: string;
   }>({
     online: false,
     isBroadcasting: false,
@@ -156,27 +208,37 @@ export default function StudioDashboardPage() {
     externalConfigured: false,
     externalRelayStatus: 'idle',
     externalRelayError: null,
+    bridgeUrl: '',
   });
   const [isSwitchingTarget, setIsSwitchingTarget] = useState(false);
+  const [isRefreshingBridge, setIsRefreshingBridge] = useState(false);
+  const checkBridgeRef = useRef<(() => Promise<void>) | null>(null);
 
   // Incoming audience reactions floating in studio
   const [floatingReactions, setFloatingReactions] = useState<LiveReactionEvent[]>([]);
   const [activeFx, setActiveFx] = useState<string | null>(null);
 
+  // Subscribe only to non-ticking audio engine properties so 1s clock ticks don't re-render the dashboard
   useEffect(() => {
+    const syncEngineFlags = () => {
+      const es = audioEngine.getState();
+      setIsMicOnAir((prev) => (prev === es.isMicOnAir ? prev : es.isMicOnAir));
+      setIsBroadcasting((prev) => (prev === es.isBroadcasting ? prev : es.isBroadcasting));
+      setMicVolume((prev) => (prev === es.micVolume ? prev : es.micVolume));
+      setMasterVolume((prev) => (prev === es.masterVolume ? prev : es.masterVolume));
+      setMicMode((prev) => (prev === es.micMode ? prev : es.micMode));
+    };
+
     const updateState = () => {
-      const st = radioStore.getStationState();
-      setStationState(st);
-      setEngineState(audioEngine.getState());
+      setStationState(radioStore.getStationState());
       setOnlineListeners(radioStore.getOnlineListeners());
+      syncEngineFlags();
     };
 
     const unsubStore = radioStore.subscribe(updateState);
-    const unsubEngine = audioEngine.subscribe(() => {
-      setEngineState(audioEngine.getState());
-    });
+    const unsubEngine = audioEngine.subscribe(syncEngineFlags);
     const unsubReactions = reactionsBus.subscribe((evt) => {
-      setFloatingReactions((prev) => [...prev.slice(-14), evt]);
+      setFloatingReactions((prev) => [...prev.slice(-12), evt]);
       setTimeout(() => {
         setFloatingReactions((prev) => prev.filter((r) => r.id !== evt.id));
       }, 2500);
@@ -194,15 +256,23 @@ export default function StudioDashboardPage() {
   // Poll active Cloudflare Tunnel / Bridge status every 5 seconds
   useEffect(() => {
     let mounted = true;
-    const checkBridge = async () => {
+    const checkBridge = async (manual = false) => {
+      if (manual && mounted) setIsRefreshingBridge(true);
       const rawUrl = radioStore.getStationState()?.current_song_url || '';
       const bridgeBase =
         rawUrl.startsWith('https://') && !rawUrl.endsWith('.mp3') && !rawUrl.includes('/songs/')
-          ? rawUrl.replace(/\/+$/, '')
+          ? rawUrl.replace(/\/live\/?$/, '').replace(/\/+$/, '')
           : '';
       if (!bridgeBase) {
         if (mounted) {
-          setBridgeStatus((prev) => ({ ...prev, online: false, isBroadcasting: false, audioListeners: 0 }));
+          setBridgeStatus((prev) => ({
+            ...prev,
+            online: false,
+            isBroadcasting: false,
+            audioListeners: 0,
+            bridgeUrl: '',
+          }));
+          if (manual) setIsRefreshingBridge(false);
         }
         return;
       }
@@ -225,66 +295,80 @@ export default function StudioDashboardPage() {
             externalConfigured: Boolean(data.externalConfigured),
             externalRelayStatus: data.externalRelayStatus || 'idle',
             externalRelayError: data.externalRelayError || null,
+            bridgeUrl: bridgeBase,
           });
         }
       } catch {
         if (mounted) {
-          setBridgeStatus((prev) => ({ ...prev, online: false, isBroadcasting: false }));
+          setBridgeStatus((prev) => ({
+            ...prev,
+            online: false,
+            isBroadcasting: false,
+            bridgeUrl: bridgeBase,
+          }));
         }
+      } finally {
+        if (manual && mounted) setIsRefreshingBridge(false);
       }
     };
 
-    checkBridge();
-    const timer = setInterval(checkBridge, 5000);
+    checkBridgeRef.current = () => checkBridge(true);
+    checkBridge(false);
+    const timer = setInterval(() => checkBridge(false), 5000);
     return () => {
       mounted = false;
       clearInterval(timer);
     };
   }, [stationState.current_song_url]);
 
-  const formatAirTime = (totalSecs: number) => {
-    const h = Math.floor(totalSecs / 3600);
-    const m = Math.floor((totalSecs % 3600) / 60);
-    const s = Math.floor(totalSecs % 60);
-    return `${h < 10 ? '0' : ''}${h}:${m < 10 ? '0' : ''}${m}:${s < 10 ? '0' : ''}${s}`;
-  };
+  const handleTriggerFx = useCallback(
+    (id: 'airhorn' | 'applause' | 'riser' | 'chime' | 'boom' | 'jingle') => {
+      setActiveFx(id);
+      audioEngine.playSoundEffect(id);
+      setTimeout(() => setActiveFx((prev) => (prev === id ? null : prev)), 380);
+    },
+    []
+  );
+
+  // Keyboard shortcuts 1-6 for Soundboard FX (ignored while typing in inputs)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      const match = SOUNDBOARD_EFFECTS.find((fx) => fx.keyHint === e.key);
+      if (match) {
+        e.preventDefault();
+        handleTriggerFx(match.id);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleTriggerFx]);
 
   // Toggle On-Air Microphone + Live Broadcast together
   const handleToggleMic = async () => {
     setMicError('');
     try {
-      if (engineState.isMicOnAir) {
-        audioEngine.exitOnAir();
-        if (engineState.isBroadcasting) {
-          audioEngine.stopBroadcasting();
-        }
+      if (isMicOnAir || isBroadcasting) {
+        if (isMicOnAir) audioEngine.exitOnAir();
+        if (isBroadcasting) audioEngine.stopBroadcasting();
       } else {
         await audioEngine.enterOnAir();
-        if (!engineState.isBroadcasting) {
+        if (!audioEngine.getState().isBroadcasting) {
           audioEngine.startBroadcasting();
         }
       }
     } catch {
       setMicError('Acceso al micrófono denegado o no disponible en este dispositivo.');
-    }
-  };
-
-  const handleToggleBroadcast = async () => {
-    setMicError('');
-    if (engineState.isBroadcasting) {
-      if (engineState.isMicOnAir) {
-        audioEngine.exitOnAir();
-      }
-      audioEngine.stopBroadcasting();
-    } else {
-      try {
-        if (!engineState.isMicOnAir) {
-          await audioEngine.enterOnAir();
-        }
-        audioEngine.startBroadcasting();
-      } catch {
-        setMicError('Activa el permiso del micrófono para iniciar la transmisión en vivo.');
-      }
     }
   };
 
@@ -301,7 +385,7 @@ export default function StudioDashboardPage() {
     const rawUrl = radioStore.getStationState()?.current_song_url || '';
     const bridgeBase =
       rawUrl.startsWith('https://') && !rawUrl.endsWith('.mp3') && !rawUrl.includes('/songs/')
-        ? rawUrl.replace(/\/+$/, '')
+        ? rawUrl.replace(/\/live\/?$/, '').replace(/\/+$/, '')
         : '';
     if (bridgeBase) {
       try {
@@ -319,17 +403,11 @@ export default function StudioDashboardPage() {
     setTimeout(() => setTitleSavedToast(false), 2500);
   };
 
-  const handleTriggerFx = (id: 'airhorn' | 'applause' | 'riser' | 'chime' | 'boom' | 'jingle') => {
-    setActiveFx(id);
-    audioEngine.playSoundEffect(id);
-    setTimeout(() => setActiveFx((prev) => (prev === id ? null : prev)), 400);
-  };
-
   const handleChangeBroadcastTarget = async (target: 'nexo' | 'external' | 'both') => {
     const rawUrl = radioStore.getStationState()?.current_song_url || '';
     const bridgeBase =
       rawUrl.startsWith('https://') && !rawUrl.endsWith('.mp3') && !rawUrl.includes('/songs/')
-        ? rawUrl.replace(/\/+$/, '')
+        ? rawUrl.replace(/\/live\/?$/, '').replace(/\/+$/, '')
         : '';
     if (!bridgeBase) return;
 
@@ -356,11 +434,11 @@ export default function StudioDashboardPage() {
     }
   };
 
-  const isLiveOnAir = engineState.isMicOnAir || engineState.isBroadcasting;
+  const isLiveOnAir = isMicOnAir || isBroadcasting;
 
   // Record weekly broadcast time per radio (Radio Nexo vs Radio Exodus) every 5s while live
   useEffect(() => {
-    if (!engineState.isBroadcasting) return;
+    if (!isBroadcasting) return;
     const timer = setInterval(() => {
       broadcastMetricsStore.recordBroadcastSeconds(bridgeStatus.broadcastTarget, 5);
     }, 5000);
@@ -368,97 +446,92 @@ export default function StudioDashboardPage() {
       clearInterval(timer);
       broadcastMetricsStore.flushToSupabase();
     };
-  }, [engineState.isBroadcasting, bridgeStatus.broadcastTarget]);
+  }, [isBroadcasting, bridgeStatus.broadcastTarget]);
 
   return (
-    <div className="flex-1 flex flex-col p-4 sm:p-5 space-y-4 max-w-[1600px] w-full mx-auto">
+    <div className="flex-1 flex flex-col p-3 sm:p-4 space-y-3 max-w-[1640px] w-full mx-auto">
       {/* ========================================================= */}
-      {/* TOP STATUS BAR */}
+      {/* COMPACT TOP STATUS BAR */}
       {/* ========================================================= */}
-      <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-2xl glass-panel border border-white/5">
-        <div className="flex items-center gap-2.5 flex-wrap">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-2xl glass-panel border border-white/5">
+        <div className="flex items-center gap-2 flex-wrap">
           {isLiveOnAir ? (
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-rose-500/15 border border-rose-500/40 text-rose-400 text-xs font-semibold">
-              <span className="relative flex h-2.5 w-2.5">
+            <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-rose-500/15 border border-rose-500/40 text-rose-400 text-xs font-bold">
+              <span className="relative flex h-2 w-2">
                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-500 opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-rose-500"></span>
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-rose-500"></span>
               </span>
-              <span>EN VIVO · {formatAirTime(engineState.airTimeSeconds)}</span>
+              <span>EN VIVO ·</span>
+              <AirTimeClock className="font-mono font-bold text-rose-300" />
             </div>
           ) : (
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/5 border border-white/10 text-gray-300 text-xs font-semibold">
+            <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-white/5 border border-white/10 text-gray-300 text-xs font-semibold">
               <span className="w-2 h-2 rounded-full bg-amber-400" />
               <span>Cabina en espera</span>
             </div>
           )}
 
-          {/* Real-time Antena / Tunnel Health Pill */}
-          <div
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-semibold ${
+          {/* Clickable Real-time Antena Health Pill */}
+          <button
+            type="button"
+            onClick={() => checkBridgeRef.current?.()}
+            disabled={isRefreshingBridge}
+            className={`flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-semibold transition-all cursor-pointer active:scale-95 ${
               bridgeStatus.online
-                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
-                : 'bg-rose-500/10 border-rose-500/30 text-rose-400'
+                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/20'
+                : 'bg-rose-500/10 border-rose-500/30 text-rose-400 hover:bg-rose-500/20'
             }`}
             title={
               bridgeStatus.online
-                ? `Puente conectado (${bridgeStatus.bitrate}k MP3${bridgeStatus.hlsReady ? ' + Apple HLS' : ''})`
-                : 'Abre iniciar-radio.bat en tu PC para encender la antena'
+                ? `Conectado a ${bridgeStatus.bridgeUrl} (${bridgeStatus.bitrate}k MP3${bridgeStatus.hlsReady ? ' + Apple HLS' : ''}) · Clic para refrescar`
+                : 'Abre iniciar-radio.bat en tu PC · Clic para volver a verificar'
             }
           >
-            {bridgeStatus.online ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
+            {isRefreshingBridge ? (
+              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+            ) : bridgeStatus.online ? (
+              <Wifi className="w-3.5 h-3.5" />
+            ) : (
+              <WifiOff className="w-3.5 h-3.5" />
+            )}
             <span>
               {bridgeStatus.online
                 ? `Antena Online (${bridgeStatus.bitrate}k${bridgeStatus.hlsReady ? ' + iOS' : ''})`
                 : 'Antena Apagada (Abre iniciar-radio.bat)'}
             </span>
-          </div>
+          </button>
 
           {/* Interactive Listeners Badge */}
           <button
             onClick={() => setIsListenersModalOpen(true)}
-            className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-gray-300 hover:text-white transition-all shadow-sm group active:scale-95 cursor-pointer"
-            title="Ver quiénes nos están escuchando en vivo"
+            className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-gray-300 hover:text-white transition-all group active:scale-95 cursor-pointer"
+            title={`Oyentes en web: ${stationState.listeners_count} · En stream de audio: ${bridgeStatus.audioListeners}`}
           >
             <Users className="w-3.5 h-3.5 text-[#e5b45f] group-hover:scale-110 transition-transform" />
             <span>
-              <strong className="text-white font-bold underline decoration-[#e5b45f]/40 underline-offset-4">
-                {stationState.listeners_count}
-              </strong>{' '}
+              <strong className="text-white font-bold">{stationState.listeners_count}</strong>{' '}
               {stationState.listeners_count === 1 ? 'oyente' : 'oyentes'}
             </span>
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse ml-0.5" />
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
           </button>
         </div>
 
-        <div className="flex items-center gap-3">
-          <button
-            onClick={handleToggleBroadcast}
-            className={`px-4 py-2 rounded-xl text-xs font-semibold transition-all shadow-md cursor-pointer ${
-              isLiveOnAir
-                ? 'bg-rose-600 hover:bg-rose-500 text-white shadow-rose-600/30'
-                : 'bg-[#e5b45f] hover:bg-[#f3c87a] text-black shadow-[#e5b45f]/25'
-            }`}
-          >
-            {isLiveOnAir ? 'Detener transmisión' : 'Iniciar transmisión'}
-          </button>
-
-          {/* Discord Settings Button */}
+        <div className="flex items-center gap-2">
           <button
             onClick={() => setIsDiscordModalOpen(true)}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#5865F2]/15 hover:bg-[#5865F2]/25 text-[#5865F2] hover:text-white border border-[#5865F2]/30 text-xs font-semibold transition-all shadow-sm active:scale-95 group cursor-pointer"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#5865F2]/15 hover:bg-[#5865F2]/25 text-[#5865F2] hover:text-white border border-[#5865F2]/30 text-xs font-semibold transition-all active:scale-95 cursor-pointer"
             title="Cambiar enlace oficial de Discord"
           >
-            <svg className="w-3.5 h-3.5 fill-current shrink-0 group-hover:scale-110 transition-transform" viewBox="0 0 24 24">
+            <svg className="w-3.5 h-3.5 fill-current shrink-0" viewBox="0 0 24 24">
               <path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994.021-.041.001-.09-.041-.106a13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.929 1.793 8.18 1.793 12.061 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.894.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/>
             </svg>
-            <span className="hidden sm:inline">Enlace</span>
-            <span>Discord</span>
+            <span className="hidden sm:inline">Discord</span>
           </button>
 
           <Link
             href="/"
             target="_blank"
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-medium text-gray-300 hover:text-white border border-white/5 transition-all"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-medium text-gray-300 hover:text-white border border-white/5 transition-all"
           >
             <span>Vista pública</span>
             <ExternalLink className="w-3.5 h-3.5" />
@@ -467,7 +540,7 @@ export default function StudioDashboardPage() {
       </div>
 
       {micError && (
-        <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-400 text-xs flex items-center justify-between">
+        <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-400 text-xs flex items-center justify-between">
           <span>{micError}</span>
           <button onClick={() => setMicError('')} className="underline font-semibold ml-2 cursor-pointer">
             Entendido
@@ -476,31 +549,31 @@ export default function StudioDashboardPage() {
       )}
 
       {/* ========================================================= */}
-      {/* MAIN CABINA LAYOUT: LEFT MICROPHONE STAGE (7) + RIGHT CHAT (5) */}
+      {/* MAIN CABINA LAYOUT: LEFT PRO CONSOLE (7) + STICKY CHAT (5) */}
       {/* ========================================================= */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
-        {/* LEFT COLUMN: LIVE MICROPHONE STAGE, SHOW TITLE, SOUNDBOARD & MIXER */}
-        <div className="xl:col-span-7 flex flex-col gap-4 min-w-0">
-          {/* HERO ON-AIR MICROPHONE STAGE */}
-          <div className="rounded-3xl relative overflow-hidden min-h-[330px] flex flex-col items-center justify-center p-7 border border-white/10 shadow-2xl">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-3.5 items-start">
+        {/* LEFT COLUMN */}
+        <div className="xl:col-span-7 flex flex-col gap-3 min-w-0">
+          {/* COMPACT HERO ON-AIR STAGE */}
+          <div className="rounded-3xl relative overflow-hidden min-h-[210px] flex flex-col justify-center p-5 sm:p-6 border border-white/10 shadow-2xl">
             <div
-              className="absolute inset-0 bg-cover bg-center filter brightness-40"
+              className="absolute inset-0 bg-cover bg-center filter brightness-35"
               style={{ backgroundImage: `url('/bg_nexo_studio.webp')` }}
             />
             <div
-              className={`absolute inset-0 transition-opacity duration-700 ${
-                engineState.isMicOnAir
-                  ? 'bg-gradient-to-t from-black via-rose-950/40 to-black/60'
-                  : 'bg-gradient-to-t from-black via-black/60 to-black/40'
+              className={`absolute inset-0 transition-opacity duration-500 ${
+                isLiveOnAir
+                  ? 'bg-gradient-to-r from-black/90 via-rose-950/55 to-black/80'
+                  : 'bg-gradient-to-r from-black/85 via-black/65 to-black/75'
               }`}
             />
 
-            {/* Floating Live Audience Reactions Overlay */}
+            {/* Floating Live Audience Reactions */}
             <div className="pointer-events-none absolute inset-0 overflow-hidden z-20">
               {floatingReactions.map((r) => (
                 <span
                   key={r.id}
-                  className="absolute bottom-6 text-2xl sm:text-3xl animate-float-reaction select-none drop-shadow-lg"
+                  className="absolute bottom-4 text-2xl sm:text-3xl animate-float-reaction select-none drop-shadow-lg"
                   style={{ left: `${r.x}%` }}
                 >
                   {r.emoji}
@@ -508,50 +581,48 @@ export default function StudioDashboardPage() {
               ))}
             </div>
 
-            <div className="relative z-10 flex flex-col items-center space-y-4 text-center w-full max-w-md">
-              <div
-                className={`inline-flex items-center gap-2 px-4 py-1.5 rounded-full font-bold text-xs shadow-lg border ${
-                  engineState.isMicOnAir
-                    ? 'bg-rose-600/85 border-rose-400/50 text-white shadow-rose-600/50 red-glow'
-                    : 'bg-white/10 border-white/15 text-gray-200'
-                }`}
-              >
-                <span
-                  className={`w-2 h-2 rounded-full ${
-                    engineState.isMicOnAir ? 'bg-white animate-pulse' : 'bg-[#e5b45f]'
+            <div className="relative z-10 flex flex-col sm:flex-row items-center justify-between gap-4">
+              {/* Left: Status + Timer + Waveform */}
+              <div className="flex flex-col items-center sm:items-start text-center sm:text-left space-y-2 min-w-0">
+                <div
+                  className={`inline-flex items-center gap-2 px-3 py-1 rounded-full font-bold text-[11px] shadow-lg border ${
+                    isLiveOnAir
+                      ? 'bg-rose-600/85 border-rose-400/50 text-white shadow-rose-600/40 red-glow'
+                      : 'bg-white/10 border-white/15 text-gray-200'
                   }`}
-                />
-                <span>{engineState.isMicOnAir ? '● AL AIRE · TRANSMITIENDO' : 'CABINA EN ESPERA'}</span>
+                >
+                  <span
+                    className={`w-2 h-2 rounded-full ${
+                      isLiveOnAir ? 'bg-white animate-pulse' : 'bg-[#e5b45f]'
+                    }`}
+                  />
+                  <span>{isLiveOnAir ? '● AL AIRE · TRANSMITIENDO' : 'CABINA EN ESPERA'}</span>
+                </div>
+
+                <div className="flex items-baseline gap-3">
+                  <AirTimeClock className="text-3xl sm:text-4xl font-extrabold text-white font-mono tracking-wider drop-shadow-md" />
+                </div>
+
+                <LiveWaveform isActive={isLiveOnAir} />
               </div>
 
-              {/* Live Waveform Visualizer */}
-              <LiveWaveform isActive={engineState.isMicOnAir} />
-
-              {/* Live Clock Timer */}
-              <div>
-                <span className="text-3xl font-extrabold text-white font-mono tracking-wider drop-shadow-md">
-                  {formatAirTime(engineState.airTimeSeconds)}
-                </span>
-                <p className="text-[11px] text-gray-400 mt-0.5">Tiempo al aire · Transmisión en directo</p>
-              </div>
-
-              {/* Main On-Air Toggle & Mic Settings */}
-              <div className="flex items-center gap-3 pt-1">
+              {/* Right: Primary On-Air CTA + Mic Settings */}
+              <div className="flex items-center gap-2.5 shrink-0">
                 <button
                   onClick={handleToggleMic}
-                  className={`px-8 py-3.5 rounded-full font-black text-xs tracking-wider uppercase flex items-center gap-2.5 shadow-xl transition-all transform active:scale-95 cursor-pointer ${
-                    engineState.isMicOnAir
+                  className={`px-7 py-3.5 rounded-2xl font-black text-xs tracking-wider uppercase flex items-center gap-2.5 shadow-xl transition-all transform active:scale-95 cursor-pointer ${
+                    isLiveOnAir
                       ? 'bg-rose-600 text-white red-glow hover:bg-rose-500 ring-4 ring-rose-500/25'
-                      : 'bg-gradient-to-tr from-[#d9a149] to-[#f3c87a] text-black gold-glow hover:scale-105'
+                      : 'bg-gradient-to-tr from-[#d9a149] to-[#f3c87a] text-black gold-glow hover:scale-[1.03]'
                   }`}
                 >
                   <Mic className="w-4 h-4" />
-                  <span>{engineState.isMicOnAir ? '■ SALIR DEL AIRE' : 'ENTRAR AL AIRE'}</span>
+                  <span>{isLiveOnAir ? '■ SALIR DEL AIRE' : 'ENTRAR AL AIRE'}</span>
                 </button>
 
                 <button
                   onClick={() => setIsMicModalOpen(true)}
-                  className="p-3.5 rounded-full bg-white/10 hover:bg-white/20 text-white border border-white/15 transition-all shadow-md active:scale-95 cursor-pointer"
+                  className="p-3.5 rounded-2xl bg-white/10 hover:bg-white/20 text-white border border-white/15 transition-all shadow-md active:scale-95 cursor-pointer"
                   title="Configuración de micrófono y entrada de audio"
                 >
                   <Settings2 className="w-4 h-4 text-[#e5b45f]" />
@@ -561,16 +632,15 @@ export default function StudioDashboardPage() {
           </div>
 
           {/* 3-MODE BROADCAST DESTINATION / SIMULCAST SWITCHER */}
-          <div className="rounded-3xl glass-panel p-5 border border-white/5 space-y-3">
+          <div className="rounded-2xl glass-panel p-4 border border-white/5 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Signal className="w-4 h-4 text-[#e5b45f]" />
-                <span className="text-xs font-bold uppercase tracking-wider text-white">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-white">
                   Destino de Transmisión (Simulcast)
                 </span>
               </div>
 
-              {/* Live status badge for External Ally Radio */}
               {bridgeStatus.externalConfigured ? (
                 <span
                   className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
@@ -614,7 +684,7 @@ export default function StudioDashboardPage() {
                 type="button"
                 disabled={isSwitchingTarget || !bridgeStatus.online}
                 onClick={() => handleChangeBroadcastTarget('nexo')}
-                className={`px-3 py-2.5 rounded-xl border text-xs font-bold transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer disabled:opacity-40 ${
+                className={`px-3 py-2 rounded-xl border text-xs font-bold transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer disabled:opacity-40 ${
                   bridgeStatus.broadcastTarget === 'nexo'
                     ? 'bg-[#e5b45f] text-black border-[#f3c87a] shadow-lg shadow-[#e5b45f]/25'
                     : 'bg-white/5 hover:bg-white/10 text-gray-300 border-white/10'
@@ -630,7 +700,7 @@ export default function StudioDashboardPage() {
                 type="button"
                 disabled={isSwitchingTarget || !bridgeStatus.online || !bridgeStatus.externalConfigured}
                 onClick={() => handleChangeBroadcastTarget('external')}
-                className={`px-3 py-2.5 rounded-xl border text-xs font-bold transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer disabled:opacity-40 ${
+                className={`px-3 py-2 rounded-xl border text-xs font-bold transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer disabled:opacity-40 ${
                   bridgeStatus.broadcastTarget === 'external'
                     ? 'bg-sky-500 text-white border-sky-400 shadow-lg shadow-sky-500/25'
                     : 'bg-white/5 hover:bg-white/10 text-gray-300 border-white/10'
@@ -646,7 +716,7 @@ export default function StudioDashboardPage() {
                 type="button"
                 disabled={isSwitchingTarget || !bridgeStatus.online || !bridgeStatus.externalConfigured}
                 onClick={() => handleChangeBroadcastTarget('both')}
-                className={`px-3 py-2.5 rounded-xl border text-xs font-bold transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer disabled:opacity-40 ${
+                className={`px-3 py-2 rounded-xl border text-xs font-bold transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer disabled:opacity-40 ${
                   bridgeStatus.broadcastTarget === 'both'
                     ? 'bg-gradient-to-r from-rose-500 via-[#e5b45f] to-amber-400 text-black border-[#f3c87a] shadow-lg shadow-rose-500/25'
                     : 'bg-white/5 hover:bg-white/10 text-gray-300 border-white/10'
@@ -666,16 +736,16 @@ export default function StudioDashboardPage() {
             )}
           </div>
 
-          {/* EDITABLE LIVE SHOW TITLE & SUBTITLE CARD */}
+          {/* COMPACT SHOW TITLE & SUBTITLE BAR */}
           <form
             onSubmit={handleSaveShowTitle}
-            className="rounded-3xl glass-panel p-5 border border-white/5 space-y-3"
+            className="rounded-2xl glass-panel p-4 border border-white/5 space-y-2.5"
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Type className="w-4 h-4 text-[#e5b45f]" />
-                <span className="text-xs font-bold uppercase tracking-wider text-white">
-                  Título en Pantalla (radionexo.co y Celulares)
+                <span className="text-[11px] font-bold uppercase tracking-wider text-white">
+                  Título en Pantalla (radionexo.co, Celulares y {bridgeStatus.externalRadioName})
                 </span>
               </div>
               {titleSavedToast && (
@@ -686,14 +756,14 @@ export default function StudioDashboardPage() {
               )}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
               <input
                 type="text"
                 value={showTitleInput}
                 onChange={(e) => setShowTitleInput(e.target.value)}
                 placeholder="Ej: Viernes de Salsa & Reggaetón"
                 maxLength={60}
-                className="sm:col-span-5 px-3.5 py-2 rounded-xl bg-black/40 border border-white/10 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-[#e5b45f]"
+                className="sm:col-span-5 px-3 py-2 rounded-xl bg-black/40 border border-white/10 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-[#e5b45f]"
               />
               <input
                 type="text"
@@ -701,7 +771,7 @@ export default function StudioDashboardPage() {
                 onChange={(e) => setShowSubtitleInput(e.target.value)}
                 placeholder="Ej: DJ Pedro · En Directo"
                 maxLength={60}
-                className="sm:col-span-5 px-3.5 py-2 rounded-xl bg-black/40 border border-white/10 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-[#e5b45f]"
+                className="sm:col-span-5 px-3 py-2 rounded-xl bg-black/40 border border-white/10 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-[#e5b45f]"
               />
               <button
                 type="submit"
@@ -712,143 +782,219 @@ export default function StudioDashboardPage() {
             </div>
           </form>
 
-          {/* LIVE SOUNDBOARD (BOTONERA DE EFECTOS EN VIVO) */}
-          <div className="rounded-3xl glass-panel p-5 border border-white/5 space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-[#e5b45f]" />
-                <span className="text-xs font-bold uppercase tracking-wider text-white">
-                  Botonera de Efectos (Salen directo al aire)
-                </span>
-              </div>
-              <span className="text-[10px] text-gray-400">1 clic · Mezcla directa</span>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              {SOUNDBOARD_EFFECTS.map((fx) => (
-                <button
-                  key={fx.id}
-                  type="button"
-                  onClick={() => handleTriggerFx(fx.id)}
-                  className={`flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border text-xs font-semibold transition-all active:scale-95 cursor-pointer ${
-                    activeFx === fx.id
-                      ? 'bg-[#e5b45f] text-black border-[#f3c87a] shadow-lg shadow-[#e5b45f]/30 scale-[0.98]'
-                      : 'bg-white/5 hover:bg-white/10 text-gray-200 border-white/10 hover:border-[#e5b45f]/40'
-                  }`}
-                >
-                  <span className="text-base leading-none">{fx.emoji}</span>
-                  <span>{fx.label}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* MICROPHONE & MASTER MIXER CARD */}
-          <div className="rounded-3xl glass-panel p-5 border border-white/5 space-y-4">
-            <div className="flex items-center justify-between pb-2.5 border-b border-white/5">
-              <div className="flex items-center gap-2">
-                <Sliders className="w-4 h-4 text-[#e5b45f]" />
-                <span className="text-xs font-bold uppercase tracking-wider text-white">
-                  Control de Micrófono y Salida Master
-                </span>
-              </div>
+          {/* ========================================================= */}
+          {/* TABBED PRO CONSOLE DOCK (ZERO SCROLLING) */}
+          {/* ========================================================= */}
+          <div className="rounded-2xl glass-panel border border-white/5 overflow-hidden">
+            {/* Dock Tab Header */}
+            <div className="flex items-center gap-1 p-2 border-b border-white/5 bg-black/25">
               <button
-                onClick={() => setIsMicModalOpen(true)}
-                className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-[11px] text-gray-300 hover:text-[#e5b45f] border border-white/5 transition-colors cursor-pointer"
+                type="button"
+                onClick={() => setActiveTab('mixer')}
+                className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                  activeTab === 'mixer'
+                    ? 'bg-[#e5b45f] text-black shadow-md shadow-[#e5b45f]/20'
+                    : 'text-gray-400 hover:text-white hover:bg-white/5'
+                }`}
               >
-                <Settings2 className="w-3.5 h-3.5" />
-                <span>Seleccionar entrada</span>
+                <Sliders className="w-3.5 h-3.5" />
+                <span>Consola & Efectos</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('push')}
+                className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                  activeTab === 'push'
+                    ? 'bg-[#e5b45f] text-black shadow-md shadow-[#e5b45f]/20'
+                    : 'text-gray-400 hover:text-white hover:bg-white/5'
+                }`}
+              >
+                <BellRing className="w-3.5 h-3.5" />
+                <span>Notificaciones Push</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('signal')}
+                className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                  activeTab === 'signal'
+                    ? 'bg-[#e5b45f] text-black shadow-md shadow-[#e5b45f]/20'
+                    : 'text-gray-400 hover:text-white hover:bg-white/5'
+                }`}
+              >
+                <Activity className="w-3.5 h-3.5" />
+                <span>Señal & Antena</span>
               </button>
             </div>
 
-            {/* Mic Gain & VU Meter */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between text-xs">
-                <span className="flex items-center gap-1.5 text-gray-200 font-semibold">
-                  <Mic className="w-4 h-4 text-[#e5b45f]" />
-                  Micrófono / Consola {engineState.isMicOnAir ? '(Al Aire)' : '(Muteado)'}
-                </span>
-                <div className="flex items-center gap-2 font-mono text-xs">
-                  {engineState.micVolume > 1.05 && (
-                    <span className="text-[10px] text-amber-400 font-bold bg-amber-400/10 px-1.5 py-0.5 rounded">
-                      {engineState.micVolume > 1.2 ? '⚠ Alto (puede saturar)' : `+${Math.round((engineState.micVolume - 1) * 100)}% Boost`}
+            {/* Tab 1: Side-by-Side Mixer + Soundboard FX */}
+            {activeTab === 'mixer' && (
+              <div className="p-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
+                {/* Mixer Controls (7 cols) */}
+                <div className="lg:col-span-7 space-y-3.5 lg:pr-3 lg:border-r lg:border-white/5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-gray-300 flex items-center gap-1.5">
+                      <Mic className="w-3.5 h-3.5 text-[#e5b45f]" />
+                      Ganancia Micrófono / Consola
                     </span>
-                  )}
-                  {Math.abs(engineState.micVolume - 1.0) > 0.02 && (
                     <button
-                      type="button"
-                      onClick={() => audioEngine.setMicVolume(1.0)}
-                      className="text-[10px] text-[#e5b45f] hover:underline font-sans font-semibold cursor-pointer"
-                      title="Restablecer a 100% (0 dB sin saturación)"
+                      onClick={() => setIsMicModalOpen(true)}
+                      className="text-[11px] text-[#e5b45f] hover:underline font-semibold cursor-pointer"
                     >
-                      0 dB (100%)
+                      Cambiar entrada
                     </button>
-                  )}
-                  <span className="text-white font-bold">{Math.round(engineState.micVolume * 100)}%</span>
-                </div>
-              </div>
-              <StudioMicVuMeter bars={28} />
-              <input
-                type="range"
-                min="0"
-                max="1.5"
-                step="0.05"
-                value={Math.min(1.5, engineState.micVolume)}
-                onChange={(e) => audioEngine.setMicVolume(parseFloat(e.target.value))}
-                className="w-full h-1.5 bg-neutral-800 rounded-lg appearance-none cursor-pointer accent-[#e5b45f]"
-                title="Ajustar ganancia de entrada (recomendado: 80% - 100% para señal limpia)"
-              />
-            </div>
+                  </div>
 
-            {/* Master Volume */}
-            <div className="space-y-2 pt-2.5 border-t border-white/5">
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-gray-300 font-semibold">Master Salida</span>
-                <span className="font-mono text-white font-semibold">{Math.round(engineState.masterVolume * 100)}%</span>
-              </div>
-              <input
-                type="range"
-                min="0"
-                max="1.5"
-                step="0.01"
-                value={engineState.masterVolume}
-                onChange={(e) => audioEngine.setMasterVolume(parseFloat(e.target.value))}
-                className="w-full h-1.5 bg-neutral-800 rounded-lg appearance-none cursor-pointer accent-white"
-              />
-            </div>
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-gray-400">
+                        {isMicOnAir ? 'Al Aire (Activo)' : 'En espera (Muteado)'}
+                      </span>
+                      <div className="flex items-center gap-2 font-mono">
+                        {micVolume > 1.05 && (
+                          <span className="text-[10px] text-amber-400 font-bold bg-amber-400/10 px-1.5 py-0.5 rounded">
+                            {micVolume > 1.2 ? '⚠ Alto' : `+${Math.round((micVolume - 1) * 100)}%`}
+                          </span>
+                        )}
+                        {Math.abs(micVolume - 1.0) > 0.02 && (
+                          <button
+                            type="button"
+                            onClick={() => audioEngine.setMicVolume(1.0)}
+                            className="text-[10px] text-[#e5b45f] hover:underline font-sans font-semibold cursor-pointer"
+                          >
+                            0 dB
+                          </button>
+                        )}
+                        <span className="text-white font-bold">{Math.round(micVolume * 100)}%</span>
+                      </div>
+                    </div>
+                    <StudioMicVuMeter />
+                    <input
+                      type="range"
+                      min="0"
+                      max="1.5"
+                      step="0.05"
+                      value={Math.min(1.5, micVolume)}
+                      onChange={(e) => audioEngine.setMicVolume(parseFloat(e.target.value))}
+                      className="w-full h-1.5 bg-neutral-800 rounded-lg appearance-none cursor-pointer accent-[#e5b45f]"
+                    />
+                  </div>
 
-            {/* Signal Info Strip */}
-            <div className="grid grid-cols-2 gap-3 pt-1">
-              <div className="flex items-center gap-2.5 p-3 rounded-2xl bg-white/5 border border-white/5">
-                <Signal className="w-4 h-4 text-emerald-400 shrink-0" />
-                <div className="min-w-0">
-                  <p className="text-[10px] text-gray-400 uppercase tracking-wider">Señal de Salida</p>
-                  <p className="text-xs font-bold text-white truncate">
-                    MP3 {bridgeStatus.bitrate}k + Apple HLS (iOS)
-                  </p>
+                  <div className="space-y-1.5 pt-2 border-t border-white/5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-gray-300 font-semibold">Master Salida</span>
+                      <span className="font-mono text-white font-bold">{Math.round(masterVolume * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min="0"
+                      max="1.5"
+                      step="0.01"
+                      value={masterVolume}
+                      onChange={(e) => audioEngine.setMasterVolume(parseFloat(e.target.value))}
+                      className="w-full h-1.5 bg-neutral-800 rounded-lg appearance-none cursor-pointer accent-white"
+                    />
+                  </div>
+                </div>
+
+                {/* Soundboard FX (5 cols) */}
+                <div className="lg:col-span-5 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-gray-300 flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-[#e5b45f]" />
+                      Efectos en Vivo
+                    </span>
+                    <span className="text-[10px] text-gray-500">Teclas 1–6</span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {SOUNDBOARD_EFFECTS.map((fx) => (
+                      <button
+                        key={fx.id}
+                        type="button"
+                        onClick={() => handleTriggerFx(fx.id)}
+                        className={`relative flex items-center gap-2 px-2.5 py-2 rounded-xl border text-xs font-semibold transition-all active:scale-95 cursor-pointer ${
+                          activeFx === fx.id
+                            ? 'bg-[#e5b45f] text-black border-[#f3c87a] shadow-lg shadow-[#e5b45f]/30 scale-[0.98]'
+                            : 'bg-white/5 hover:bg-white/10 text-gray-200 border-white/10 hover:border-[#e5b45f]/40'
+                        }`}
+                      >
+                        <span className="text-sm leading-none">{fx.emoji}</span>
+                        <span className="truncate">{fx.label}</span>
+                        <kbd
+                          className={`ml-auto text-[9px] font-mono px-1 py-0.5 rounded ${
+                            activeFx === fx.id ? 'bg-black/20 text-black' : 'bg-black/40 text-gray-500'
+                          }`}
+                        >
+                          {fx.keyHint}
+                        </kbd>
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
-              <div className="flex items-center gap-2.5 p-3 rounded-2xl bg-white/5 border border-white/5">
-                <Radio className="w-4 h-4 text-[#e5b45f] shrink-0" />
-                <div className="min-w-0">
-                  <p className="text-[10px] text-gray-400 uppercase tracking-wider">Modo de Emisión</p>
-                  <p className="text-xs font-bold text-white truncate">
-                    {engineState.micMode === 'studio' ? 'Estudio Hi-Fi (Sin filtros VoIP)' : 'Estándar'}
-                  </p>
+            )}
+
+            {/* Tab 2: Push Notifications */}
+            {activeTab === 'push' && (
+              <div className="p-2">
+                <StudioPushPanel currentShowTitle={stationState.current_song_title || 'DJ EN VIVO'} />
+              </div>
+            )}
+
+            {/* Tab 3: Live Signal & Antenna Telemetry */}
+            {activeTab === 'signal' && (
+              <div className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="flex items-center gap-2.5 p-3 rounded-xl bg-white/5 border border-white/5">
+                  <Wifi className={`w-4 h-4 shrink-0 ${bridgeStatus.online ? 'text-emerald-400' : 'text-rose-400'}`} />
+                  <div className="min-w-0">
+                    <p className="text-[10px] text-gray-400 uppercase tracking-wider">Antena Activa</p>
+                    <p className="text-xs font-bold text-white truncate">
+                      {bridgeStatus.bridgeUrl || 'Sin conectar'}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2.5 p-3 rounded-xl bg-white/5 border border-white/5">
+                  <Signal className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <div className="min-w-0">
+                    <p className="text-[10px] text-gray-400 uppercase tracking-wider">Señal de Salida</p>
+                    <p className="text-xs font-bold text-white truncate">
+                      MP3 {bridgeStatus.bitrate}k {bridgeStatus.hlsReady ? '+ Apple HLS (iOS) Activo' : '+ HLS en espera'}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2.5 p-3 rounded-xl bg-white/5 border border-white/5">
+                  <Radio className="w-4 h-4 text-[#e5b45f] shrink-0" />
+                  <div className="min-w-0">
+                    <p className="text-[10px] text-gray-400 uppercase tracking-wider">Modo de Audio</p>
+                    <p className="text-xs font-bold text-white truncate">
+                      {micMode === 'studio' ? 'Estudio Hi-Fi (Sin filtros VoIP)' : 'Estándar'}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2.5 p-3 rounded-xl bg-white/5 border border-white/5">
+                  <Users className="w-4 h-4 text-sky-400 shrink-0" />
+                  <div className="min-w-0">
+                    <p className="text-[10px] text-gray-400 uppercase tracking-wider">Conexiones de Audio</p>
+                    <p className="text-xs font-bold text-white truncate">
+                      {bridgeStatus.audioListeners} en stream · {stationState.listeners_count} en web
+                    </p>
+                  </div>
                 </div>
               </div>
-            </div>
+            )}
           </div>
-
-          {/* PWA Push Notifications Sender Panel */}
-          <StudioPushPanel currentShowTitle={stationState.current_song_title || 'DJ EN VIVO'} />
         </div>
 
-        {/* RIGHT COLUMN: FULL-HEIGHT CHAT HUB & REQUESTS */}
-        <div className="xl:col-span-5 flex flex-col min-w-0">
-          <StudioChatHub
-            allSongs={[]}
-            className="h-[720px] xl:h-[820px] shadow-2xl"
+        {/* RIGHT COLUMN: STICKY FULL-HEIGHT CHAT HUB & REQUESTS */}
+        <div className="xl:col-span-5 flex flex-col min-w-0 xl:sticky xl:top-4">
+          <MemoStudioChatHub
+            allSongs={EMPTY_SONGS}
+            className="h-[680px] xl:h-[calc(100vh-118px)] min-h-[600px] shadow-2xl"
           />
         </div>
       </div>
