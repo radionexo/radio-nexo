@@ -174,21 +174,23 @@ body {
 /* MAIN DECKS + MIXER AREA */
 .console-grid {
   display: grid;
-  grid-template-columns: 1fr 340px 1fr;
-  gap: 10px;
-  padding: 10px 12px 8px;
+  grid-template-columns: minmax(0, 1fr) minmax(330px, 360px) minmax(0, 1fr);
+  gap: 8px;
+  padding: 8px 10px 8px;
   flex-shrink: 0;
 }
 
 .deck-card {
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: 16px;
-  padding: 11px 13px;
+  border-radius: 14px;
+  padding: 10px 12px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 7px;
   position: relative;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .deck-card.deck-a { border-top: 2px solid var(--deck-a); transition: box-shadow 0.25s, border-color 0.25s; }
@@ -282,15 +284,15 @@ body {
 /* DECK BODY: JOG + CONTROLS */
 .deck-body {
   display: grid;
-  grid-template-columns: 116px 1fr 48px;
-  gap: 10px;
+  grid-template-columns: 104px minmax(0, 1fr) 42px;
+  gap: 8px;
   align-items: center;
 }
 
 /* VINYL JOG WHEEL */
 .jog-wheel {
-  width: 112px;
-  height: 112px;
+  width: 102px;
+  height: 102px;
   border-radius: 50%;
   background:
     radial-gradient(circle at center, #181c26 0 18%, #0c0e13 19% 21%, #151821 22% 48%, #0b0c10 49% 51%, #141720 52% 90%, #262b38 91% 100%);
@@ -424,40 +426,46 @@ body {
 .mixer-card {
   background: var(--panel);
   border: 1px solid rgba(229, 180, 95, 0.2);
-  border-radius: 16px;
-  padding: 10px 12px;
+  border-radius: 14px;
+  padding: 10px 11px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 7px;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .mixer-top {
   display: grid;
-  grid-template-columns: 1fr 64px 1fr;
+  grid-template-columns: minmax(0, 1fr) 58px minmax(0, 1fr);
   gap: 8px;
-  align-items: start;
+  align-items: center;
 }
 
 .eq-col {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
+  min-width: 0;
 }
 
 .knob-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px;
+  gap: 5px;
+  min-width: 0;
 }
 .knob-row span {
   font-size: 9px;
   font-weight: 800;
   color: var(--muted);
-  width: 24px;
+  width: 22px;
+  flex-shrink: 0;
 }
 .knob-row input[type='range'] {
   flex: 1;
+  width: 100%;
+  min-width: 0;
   height: 4px;
   accent-color: var(--gold);
   cursor: pointer;
@@ -467,7 +475,12 @@ body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
+  min-width: 0;
+}
+.vu-center input[type='range'] {
+  width: 54px !important;
+  min-width: 0;
 }
 
 .vu-bars {
@@ -504,10 +517,15 @@ body {
   display: flex;
   align-items: center;
   gap: 5px;
-  padding: 6px 8px;
+  padding: 5px 7px;
   background: rgba(0, 0, 0, 0.35);
   border: 1px solid var(--border);
   border-radius: 10px;
+  min-width: 0;
+}
+.mic-strip input[type='range'] {
+  min-width: 0;
+  width: 100%;
 }
 
 .mic-btn {
@@ -566,9 +584,9 @@ body {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 220px 1fr 270px;
-  gap: 10px;
-  padding: 0 12px 10px;
+  grid-template-columns: 205px minmax(0, 1fr) 255px;
+  gap: 8px;
+  padding: 0 10px 10px;
 }
 
 .lib-panel {
@@ -641,10 +659,10 @@ body {
 
 .track-row {
   display: grid;
-  grid-template-columns: 1fr 160px 100px 106px;
+  grid-template-columns: minmax(0, 1fr) 140px 96px 102px;
   align-items: center;
   gap: 8px;
-  padding: 6px 11px;
+  padding: 5px 10px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.04);
   font-size: 12px;
 }
