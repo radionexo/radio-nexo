@@ -191,8 +191,26 @@ body {
   position: relative;
 }
 
-.deck-card.deck-a { border-top: 2px solid var(--deck-a); }
-.deck-card.deck-b { border-top: 2px solid var(--deck-b); }
+.deck-card.deck-a { border-top: 2px solid var(--deck-a); transition: box-shadow 0.25s, border-color 0.25s; }
+.deck-card.deck-b { border-top: 2px solid var(--deck-b); transition: box-shadow 0.25s, border-color 0.25s; }
+.deck-card.deck-a.on-air { box-shadow: 0 0 24px rgba(56, 189, 248, 0.22); border-color: rgba(56, 189, 248, 0.55); }
+.deck-card.deck-b.on-air { box-shadow: 0 0 24px rgba(244, 63, 94, 0.22); border-color: rgba(244, 63, 94, 0.55); }
+.deck-card.drag-over { outline: 2px dashed var(--gold); outline-offset: -3px; background: #181c28; }
+
+.time-val {
+  font-size: 11px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.time-val.ending-soon {
+  color: #fb7185;
+  font-weight: 800;
+  animation: pulseWarn 0.8s infinite;
+}
+@keyframes pulseWarn {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
 
 .deck-header {
   display: flex;

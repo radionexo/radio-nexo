@@ -20,6 +20,9 @@ class RoninDeck {
     this.audio = new Audio();
     this.audio.crossOrigin = 'anonymous';
     this.audio.preload = 'auto';
+    // Key-Lock: keep vocals natural when pitching/syncing BPM
+    this.audio.preservesPitch = true;
+    this.audio.webkitPreservesPitch = true;
 
     // Web Audio nodes (initialized lazily on first interaction)
     this.source = null;
@@ -122,12 +125,19 @@ class RoninDeck {
     this.audio.load();
     this.engine.emit('deckLoaded', { deckId: this.id, track });
 
-    // Decode waveform peaks + estimate BPM asynchronously in background
-    this.analyzeAudio(track.url);
+    // Decode waveform peaks + estimate BPM asynchronously in background (with BPM cache)
+    this.analyzeAudio(track.url, track.fileName);
   }
 
-  async analyzeAudio(url) {
+  async analyzeAudio(url, cacheKey) {
     try {
+      // Instant cached BPM if analyzed before
+      const cachedBpm = this.engine.getCachedBpm(cacheKey);
+      if (cachedBpm) {
+        this.bpm = cachedBpm;
+        this.engine.emit('deckAnalyzed', { deckId: this.id, bpm: this.bpm, peaks: this.peaks });
+      }
+
       const res = await fetch(url);
       if (!res.ok) return;
       const arrBuf = await res.arrayBuffer();
@@ -142,7 +152,7 @@ class RoninDeck {
       for (let i = 0; i < bars; i++) {
         let max = 0;
         const start = i * blockSize;
-        const step = Math.max(1, Math.floor(blockSize / 64));
+        const step = Math.max(1, Math.floor(blockSize / 48));
         for (let j = 0; j < blockSize; j += step) {
           const v = Math.abs(ch[start + j] || 0);
           if (v > max) max = v;
@@ -151,8 +161,11 @@ class RoninDeck {
       }
       this.peaks = peaks;
 
-      // 2. Fast energy-envelope BPM estimation (analyze 30s from middle of track)
-      this.bpm = estimateBpm(audioBuf);
+      // 2. Fast energy-envelope BPM estimation (skip if already cached)
+      if (!cachedBpm) {
+        this.bpm = estimateBpm(audioBuf);
+        this.engine.setCachedBpm(cacheKey, this.bpm);
+      }
       this.engine.emit('deckAnalyzed', { deckId: this.id, bpm: this.bpm, peaks: this.peaks });
     } catch (err) {
       console.warn(`[Deck ${this.id}] Waveform/BPM analysis skipped:`, err.message);
@@ -397,9 +410,55 @@ class RoninDJEngine {
     this.midiDevices = [];
     this.midiLearnAction = null;
     this.midiMap = this.loadMidiMap();
+    this.bpmCache = this.loadBpmCache();
 
     this.listeners = new Map();
     this.startLoopMonitor();
+  }
+
+  loadBpmCache() {
+    try {
+      return JSON.parse(localStorage.getItem('ronindj_bpm_cache_v1') || '{}');
+    } catch {
+      return {};
+    }
+  }
+
+  getCachedBpm(key) {
+    return key ? this.bpmCache[key] || null : null;
+  }
+
+  setCachedBpm(key, bpm) {
+    if (!key || !bpm) return;
+    this.bpmCache[key] = bpm;
+    try {
+      localStorage.setItem('ronindj_bpm_cache_v1', JSON.stringify(this.bpmCache));
+    } catch {}
+  }
+
+  shuffleQueue() {
+    for (let i = this.autoDjQueue.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [this.autoDjQueue[i], this.autoDjQueue[j]] = [this.autoDjQueue[j], this.autoDjQueue[i]];
+    }
+    this.emit('queueChanged', this.autoDjQueue);
+  }
+
+  addManyToQueue(tracks, shuffle = false) {
+    const copy = [...tracks];
+    if (shuffle) {
+      for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+      }
+    }
+    this.autoDjQueue.push(...copy);
+    this.emit('queueChanged', this.autoDjQueue);
+  }
+
+  clearQueue() {
+    this.autoDjQueue = [];
+    this.emit('queueChanged', this.autoDjQueue);
   }
 
   on(event, fn) {

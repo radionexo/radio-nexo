@@ -237,6 +237,7 @@
       <div class="lib-head">
         <span id="lib-count">🎵 Biblioteca (0)</span>
         <input type="text" id="search-input" class="search-input" placeholder="Buscar canción, artista o género..." />
+        <button id="btn-queue-folder" class="load-btn q" title="Agregar toda la carpeta actual mezclada a la cola Auto-DJ">+Todo</button>
       </div>
       <div class="track-table-wrap" id="track-list"></div>
     </div>
@@ -248,13 +249,15 @@
         <button id="btn-autodj" class="load-btn">OFF</button>
       </div>
       <div class="autodj-controls">
-        <span style="font-size:10px;color:var(--muted);">Mezcla:</span>
-        <select id="autodj-sec" style="background:#090a0d;color:#fff;border:1px solid var(--border);border-radius:6px;padding:3px 6px;font-size:11px;">
-          <option value="4">4 seg</option>
-          <option value="8" selected>8 seg</option>
-          <option value="12">12 seg</option>
+        <span style="font-size:10px;color:var(--muted);">Fade:</span>
+        <select id="autodj-sec" style="background:#090a0d;color:#fff;border:1px solid var(--border);border-radius:6px;padding:3px 5px;font-size:11px;">
+          <option value="4">4s</option>
+          <option value="8" selected>8s</option>
+          <option value="12">12s</option>
         </select>
-        <button id="btn-mix-now" class="load-btn q" style="margin-left:auto;">Mezclar ya ⏭</button>
+        <button id="btn-shuffle-queue" class="load-btn" title="Mezclar orden de la cola">🔀</button>
+        <button id="btn-clear-queue" class="load-btn" title="Vaciar cola">🗑</button>
+        <button id="btn-mix-now" class="load-btn q" style="margin-left:auto;">Mezclar ⏭</button>
       </div>
       <div class="queue-list" id="queue-list"></div>
     </div>
