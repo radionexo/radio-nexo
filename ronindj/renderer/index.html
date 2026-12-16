@@ -40,7 +40,7 @@
     </div>
 
     <div style="display:flex; gap:6px; align-items:center;">
-      <span id="dj-user-badge" class="dj-badge" title="Locutor conectado">🎧 DJ</span>
+      <button id="dj-user-badge" class="dj-badge" style="cursor:pointer;" title="Clic para cambiar tu nombre de DJ al aire">🎧 DJ</button>
       <button id="btn-midi-status" class="btn-icon" title="Controlador DJ USB (MIDI) y Audífonos (Cue)">
         🎛️ Audio / MIDI
       </button>
@@ -274,6 +274,14 @@
       <div style="display:flex;justify-content:space-between;align-items:center;">
         <h3 style="color:var(--gold);font-size:15px;">🎛️ Audio, Audífonos (Cue) y Controlador MIDI</h3>
         <button id="btn-close-modal" class="btn-icon">✕</button>
+      </div>
+
+      <div class="modal-field">
+        <label>🏷️ Tu Nombre de DJ (aparece en radionexo.co/studio al transmitir)</label>
+        <div style="display:flex;gap:6px;">
+          <input type="text" id="input-dj-name" class="login-input" style="padding:7px 10px;font-size:12px;" placeholder="Ej: RoninDJ" maxlength="32" />
+          <button id="btn-save-dj-name" class="load-btn q" type="button" style="padding:0 12px;">Guardar</button>
+        </div>
       </div>
 
       <div class="modal-field">

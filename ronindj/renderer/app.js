@@ -29,13 +29,31 @@
   function applyAuthUI() {
     if (currentDj && currentDj.email) {
       loginOverlay.classList.add('hidden');
-      djBadge.textContent = `🎧 ${currentDj.name || currentDj.email.split('@')[0]}`;
-      djBadge.title = `Sesión iniciada: ${currentDj.email}`;
+      const displayName = currentDj.name || currentDj.email.split('@')[0];
+      djBadge.textContent = `🎧 ${displayName} ✎`;
+      djBadge.title = `Locutor: ${displayName} (${currentDj.email}) · Clic para cambiar nombre`;
+      const nameInput = document.getElementById('input-dj-name');
+      if (nameInput) nameInput.value = displayName;
     } else {
       loginOverlay.classList.remove('hidden');
     }
   }
   applyAuthUI();
+
+  // Save custom DJ Name (persisted per email & synced live to /studio if on air)
+  document.getElementById('btn-save-dj-name').addEventListener('click', async () => {
+    const input = document.getElementById('input-dj-name');
+    const cleanName = (input.value || '').trim().slice(0, 32);
+    if (!cleanName || !currentDj) return;
+    currentDj.name = cleanName;
+    localStorage.setItem('ronindj_dj_user', JSON.stringify(currentDj));
+    localStorage.setItem(`ronindj_name_${currentDj.email}`, cleanName);
+    applyAuthUI();
+    if (engine.isBroadcasting) {
+      await api.heartbeatBroadcastLock(currentDj);
+    }
+    showToast(`🏷️ Nombre de DJ actualizado a: ${cleanName}`);
+  });
 
   loginForm.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -58,9 +76,11 @@
     }
 
     currentDj = res.user;
+    const savedCustomName = localStorage.getItem(`ronindj_name_${currentDj.email}`);
+    if (savedCustomName) currentDj.name = savedCustomName;
     localStorage.setItem('ronindj_dj_user', JSON.stringify(currentDj));
     applyAuthUI();
-    showToast(`Bienvenido a RoninDJ, ${currentDj.name}`);
+    showToast(`Bienvenido a DJ NEXO, ${currentDj.name}`);
   });
 
   document.getElementById('btn-logout').addEventListener('click', async () => {
@@ -783,6 +803,7 @@
   };
   document.getElementById('btn-midi-status').addEventListener('click', openAudioModal);
   document.getElementById('btn-mic-cfg').addEventListener('click', openAudioModal);
+  djBadge.addEventListener('click', openAudioModal);
   document.getElementById('btn-refresh-devices').addEventListener('click', async () => {
     await populateAudioDevices();
     showToast('🔄 Lista de micrófonos y audífonos actualizada');
