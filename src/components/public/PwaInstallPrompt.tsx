@@ -206,3 +206,130 @@ export default function PwaInstallPrompt() {
     </>
   );
 }
+
+/**
+ * Permanent Header "Instalar App" button for Desktop & Mobile (Chrome, Edge, Opera, Safari)
+ * Automatically hides itself once the user is already inside the installed PWA.
+ */
+export function InstallAppHeaderButton() {
+  const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
+  const [isInstalled, setIsInstalled] = useState(false);
+  const [isIOS, setIsIOS] = useState(false);
+  const [showGuideModal, setShowGuideModal] = useState(false);
+
+  useEffect(() => {
+    const standalone =
+      window.matchMedia('(display-mode: standalone)').matches ||
+      (window.navigator as any).standalone === true;
+    if (standalone) {
+      setIsInstalled(true);
+      return;
+    }
+
+    const ua = window.navigator.userAgent.toLowerCase();
+    setIsIOS(/iphone|ipad|ipod/.test(ua) && /safari/.test(ua) && !/chrome|crios|fxios/.test(ua));
+
+    const onBeforeInstall = (e: any) => {
+      e.preventDefault();
+      setDeferredPrompt(e);
+    };
+    const onInstalled = () => {
+      setIsInstalled(true);
+      setDeferredPrompt(null);
+      setShowGuideModal(false);
+    };
+
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    window.addEventListener('appinstalled', onInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+      window.removeEventListener('appinstalled', onInstalled);
+    };
+  }, []);
+
+  if (isInstalled) return null;
+
+  const handleClick = async () => {
+    if (deferredPrompt) {
+      deferredPrompt.prompt();
+      const { outcome } = await deferredPrompt.userChoice;
+      if (outcome === 'accepted') {
+        setIsInstalled(true);
+        setDeferredPrompt(null);
+      }
+      return;
+    }
+    setShowGuideModal(true);
+  };
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={handleClick}
+        className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#e5b45f]/15 hover:bg-[#e5b45f]/25 border border-[#e5b45f]/35 text-[#f3c87a] hover:text-white text-xs font-semibold transition-all active:scale-95 cursor-pointer"
+        title="Instalar Radio Nexo como aplicación en tu PC o celular"
+      >
+        <Download className="w-3.5 h-3.5 text-[#e5b45f]" />
+        <span className="hidden sm:inline">Instalar App</span>
+      </button>
+
+      {showGuideModal && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4"
+          onClick={() => setShowGuideModal(false)}
+        >
+          <div
+            className="bg-[#12141a] border border-[#e5b45f]/30 rounded-3xl p-6 max-w-sm w-full space-y-4 shadow-2xl relative"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setShowGuideModal(false)}
+              className="absolute top-4 right-4 p-2 text-gray-400 hover:text-white rounded-full bg-white/5 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="flex items-center gap-3">
+              <div className="w-12 h-12 rounded-2xl bg-black border border-[#e5b45f]/30 flex items-center justify-center overflow-hidden shrink-0">
+                <Image src="/icon-192.png" alt="Radio Nexo" width={48} height={48} className="object-contain" />
+              </div>
+              <div>
+                <h3 className="font-bold text-white text-sm">Instalar Radio Nexo</h3>
+                <p className="text-[11px] text-gray-400">
+                  {isIOS ? 'iPhone / iPad (Safari)' : 'PC / Escritorio o Android'}
+                </p>
+              </div>
+            </div>
+
+            {isIOS ? (
+              <div className="space-y-2.5 text-xs text-gray-300">
+                <p>1. Toca el botón <strong>Compartir</strong> <Share className="inline w-3.5 h-3.5 text-[#e5b45f]" /> abajo en Safari.</p>
+                <p>2. Elige <strong>&quot;Añadir a la pantalla de inicio&quot;</strong> <PlusSquare className="inline w-3.5 h-3.5 text-[#e5b45f]" />.</p>
+                <p>3. Toca <strong>Añadir</strong>. ¡Listo!</p>
+              </div>
+            ) : (
+              <div className="space-y-2.5 text-xs text-gray-300 leading-relaxed">
+                <p>
+                  1. En <strong>Chrome / Edge</strong>: haz clic en el ícono de instalar (<Download className="inline w-3.5 h-3.5 text-[#e5b45f]" />) a la derecha de la barra de direcciones, o en el menú <strong>⋮ → Guardar y compartir → Instalar Radio Nexo</strong>.
+                </p>
+                <p>
+                  2. En <strong>Opera / otros</strong>: abre el menú del navegador y elige <strong>Instalar página como app</strong> o usa <strong>Chrome / Edge</strong> para instalación en 1 clic.
+                </p>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setShowGuideModal(false)}
+              className="w-full py-2.5 rounded-xl bg-[#e5b45f] hover:bg-[#f3c87a] text-black font-bold text-xs transition-all cursor-pointer"
+            >
+              Entendido
+            </button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

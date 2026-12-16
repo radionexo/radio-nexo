@@ -18,6 +18,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import PublicPlayer from '@/components/public/PublicPlayer';
+import { InstallAppHeaderButton } from '@/components/public/PwaInstallPrompt';
 import PushNotificationButton from '@/components/public/PushNotificationButton';
 import PushPermissionPrompt from '@/components/public/PushPermissionPrompt';
 import RequestModal from '@/components/public/RequestModal';
@@ -128,6 +129,9 @@ export default function NexoRadioPublicPage() {
 
         {/* Right Top Header Actions */}
         <div className="flex items-center gap-2 sm:gap-3">
+          {/* Permanent PWA Install App button (Desktop & Mobile) */}
+          <InstallAppHeaderButton />
+
           {/* PWA Push Notifications Opt-in Bell */}
           <PushNotificationButton />
 
