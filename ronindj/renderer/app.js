@@ -541,16 +541,19 @@
     }
     el.innerHTML = queue
       .map(
-        (t, idx) => `
-      <div class="queue-item" draggable="true" data-qidx="${idx}" data-id="${t.id}" title="Arrastra arriba/abajo para reordenar · Doble clic para sonar ahora">
-        <span style="color:var(--muted);font-size:10px;flex:0 0 auto;cursor:grab;">⋮⋮</span>
+        (t, idx) => {
+          const isCurrent = idx === engine.autoDjCursor;
+          return `
+      <div class="queue-item ${isCurrent ? 'now-playing' : ''}" draggable="true" data-qidx="${idx}" data-id="${t.id}" title="Arrastra arriba/abajo para reordenar · Doble clic para sonar ahora">
+        <span style="color:var(--muted);font-size:10px;flex:0 0 auto;cursor:grab;">${isCurrent ? '▶' : '⋮⋮'}</span>
         <span>${idx + 1}. ${escapeHtml(t.title)} — <em style="color:var(--muted)">${escapeHtml(t.artist)}</em></span>
         <div class="queue-actions">
           <button class="queue-move" data-up="${idx}" title="Subir">▲</button>
           <button class="queue-move" data-down="${idx}" title="Bajar">▼</button>
           <button class="queue-del" data-rm="${idx}" title="Quitar">✕</button>
         </div>
-      </div>`
+      </div>`;
+        }
       )
       .join('');
 
@@ -619,8 +622,7 @@
         const trkId = e.dataTransfer?.getData('text/plain');
         const trk = allTracks.find((x) => x.id === trkId);
         if (trk) {
-          engine.autoDjQueue.splice(idx, 0, trk);
-          engine.emit('queueChanged', engine.autoDjQueue);
+          engine.insertInQueue(idx, trk);
           showToast(`🤖 Insertada en posición #${idx + 1}: ${trk.title}`);
         }
       });
@@ -628,7 +630,8 @@
       item.addEventListener('dblclick', () => {
         const trk = engine.autoDjQueue[idx];
         if (!trk) return;
-        engine.removeFromQueue(idx);
+        engine.autoDjCursor = idx;
+        renderQueue(engine.autoDjQueue);
         const targetDeck = !engine.deckA.isPlaying ? engine.deckA : !engine.deckB.isPlaying ? engine.deckB : engine.deckA;
         targetDeck.loadTrack(trk).then(() => targetDeck.play());
         showToast(`▶ Sonando en Deck ${targetDeck.id}: ${trk.title}`);
@@ -658,9 +661,11 @@
     if (engine.deckA.isPlaying) engine.triggerAutoMix(engine.deckA, engine.deckB);
     else if (engine.deckB.isPlaying) engine.triggerAutoMix(engine.deckB, engine.deckA);
     else {
-      const next = engine.autoDjQueue.shift();
-      renderQueue(engine.autoDjQueue);
-      engine.deckA.loadTrack(next).then(() => engine.deckA.play());
+      const next = engine.getNextQueueTrack();
+      if (next) {
+        engine.setCrossfader(-1);
+        engine.deckA.loadTrack(next).then(() => engine.deckA.play());
+      }
     }
   });
 
@@ -1012,8 +1017,9 @@
   }
   requestAnimationFrame(animate);
 
-  // Initial library scan
+  // Initial library scan + restore saved Auto-DJ playlist automatically
   await loadLibrary(currentMusicDir);
+  engine.restoreQueue(allTracks);
 
   function escapeHtml(str) {
     return String(str || '')

@@ -722,6 +722,12 @@ body {
   transition: border-color 0.12s, background 0.12s;
 }
 .queue-item:hover { background: rgba(255, 255, 255, 0.09); }
+.queue-item.now-playing {
+  background: rgba(229, 180, 95, 0.16);
+  border-color: rgba(229, 180, 95, 0.55);
+  color: var(--gold-bright);
+  font-weight: 700;
+}
 .queue-item.dragging { opacity: 0.45; }
 .queue-item.drop-target { border-top: 2px solid var(--gold); background: rgba(229, 180, 95, 0.12); }
 

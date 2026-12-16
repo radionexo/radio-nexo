@@ -400,9 +400,10 @@ class RoninDJEngine {
     this.mediaRecorder = null;
     this.lastSyncedTrackKey = '';
 
-    // Auto-DJ
+    // Auto-DJ (persistent playlist with non-destructive pointer)
     this.autoDjEnabled = false;
     this.autoDjQueue = [];
+    this.autoDjCursor = -1; // Index of currently playing/last played item in queue
     this.autoDjCrossfadeSec = 8;
     this.autoDjTransitioning = false;
 
@@ -437,11 +438,35 @@ class RoninDJEngine {
     } catch {}
   }
 
+  // Persistent Auto-DJ Playlist Helpers
+  saveQueue() {
+    try {
+      const compact = this.autoDjQueue.map((t) => t.filePath);
+      localStorage.setItem('ronindj_autodj_playlist_v1', JSON.stringify(compact));
+    } catch {}
+  }
+
+  restoreQueue(allTracks) {
+    try {
+      const saved = JSON.parse(localStorage.getItem('ronindj_autodj_playlist_v1') || '[]');
+      if (!Array.isArray(saved) || !saved.length) return;
+      const byPath = new Map(allTracks.map((t) => [t.filePath, t]));
+      const restored = saved.map((p) => byPath.get(p)).filter(Boolean);
+      if (restored.length) {
+        this.autoDjQueue = restored;
+        this.autoDjCursor = -1;
+        this.emit('queueChanged', this.autoDjQueue);
+      }
+    } catch {}
+  }
+
   shuffleQueue() {
     for (let i = this.autoDjQueue.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
       [this.autoDjQueue[i], this.autoDjQueue[j]] = [this.autoDjQueue[j], this.autoDjQueue[i]];
     }
+    this.autoDjCursor = -1;
+    this.saveQueue();
     this.emit('queueChanged', this.autoDjQueue);
   }
 
@@ -454,11 +479,14 @@ class RoninDJEngine {
       }
     }
     this.autoDjQueue.push(...copy);
+    this.saveQueue();
     this.emit('queueChanged', this.autoDjQueue);
   }
 
   clearQueue() {
     this.autoDjQueue = [];
+    this.autoDjCursor = -1;
+    this.saveQueue();
     this.emit('queueChanged', this.autoDjQueue);
   }
 
@@ -904,14 +932,25 @@ class RoninDJEngine {
     this.emit('nowPlayingSynced', activeDeck.track);
   }
 
-  // Auto-DJ Queue & Smooth Crossfade Automation
+  // Auto-DJ Queue & Smooth Crossfade Automation (non-destructive persistent playlist!)
   addToQueue(track) {
     this.autoDjQueue.push(track);
+    this.saveQueue();
+    this.emit('queueChanged', this.autoDjQueue);
+  }
+
+  insertInQueue(index, track) {
+    this.autoDjQueue.splice(index, 0, track);
+    if (this.autoDjCursor >= index) this.autoDjCursor++;
+    this.saveQueue();
     this.emit('queueChanged', this.autoDjQueue);
   }
 
   removeFromQueue(index) {
     this.autoDjQueue.splice(index, 1);
+    if (this.autoDjCursor === index) this.autoDjCursor = Math.min(this.autoDjCursor, this.autoDjQueue.length - 1);
+    else if (this.autoDjCursor > index) this.autoDjCursor--;
+    this.saveQueue();
     this.emit('queueChanged', this.autoDjQueue);
   }
 
@@ -927,25 +966,45 @@ class RoninDJEngine {
     }
     const [item] = this.autoDjQueue.splice(fromIdx, 1);
     this.autoDjQueue.splice(toIdx, 0, item);
+    if (this.autoDjCursor === fromIdx) {
+      this.autoDjCursor = toIdx;
+    } else if (fromIdx < this.autoDjCursor && toIdx >= this.autoDjCursor) {
+      this.autoDjCursor--;
+    } else if (fromIdx > this.autoDjCursor && toIdx <= this.autoDjCursor) {
+      this.autoDjCursor++;
+    }
+    this.saveQueue();
     this.emit('queueChanged', this.autoDjQueue);
+  }
+
+  getNextQueueTrack() {
+    if (!this.autoDjQueue.length) return null;
+    this.autoDjCursor = (this.autoDjCursor + 1) % this.autoDjQueue.length;
+    const nextTrack = this.autoDjQueue[this.autoDjCursor];
+    this.emit('queueChanged', this.autoDjQueue);
+    return nextTrack;
   }
 
   setAutoDj(enabled) {
     this.autoDjEnabled = Boolean(enabled);
     this.emit('autoDjState', { enabled: this.autoDjEnabled });
     if (this.autoDjEnabled && !this.deckA.isPlaying && !this.deckB.isPlaying && this.autoDjQueue.length > 0) {
-      const next = this.autoDjQueue.shift();
-      this.emit('queueChanged', this.autoDjQueue);
-      this.setCrossfader(-1);
-      this.deckA.loadTrack(next).then(() => this.deckA.play());
+      const next = this.getNextQueueTrack();
+      if (next) {
+        this.setCrossfader(-1);
+        this.deckA.loadTrack(next).then(() => this.deckA.play());
+      }
     }
   }
 
   async triggerAutoMix(fromDeck, toDeck) {
     if (this.autoDjTransitioning || this.autoDjQueue.length === 0) return;
     this.autoDjTransitioning = true;
-    const nextTrack = this.autoDjQueue.shift();
-    this.emit('queueChanged', this.autoDjQueue);
+    const nextTrack = this.getNextQueueTrack();
+    if (!nextTrack) {
+      this.autoDjTransitioning = false;
+      return;
+    }
 
     await toDeck.loadTrack(nextTrack);
     await toDeck.play();
