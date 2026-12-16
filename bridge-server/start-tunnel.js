@@ -132,20 +132,40 @@ function launchBackupSshTunnel() {
     'ssh',
     [
       '-o', 'StrictHostKeyChecking=no',
+      '-o', 'UserKnownHostsFile=NUL',
+      '-o', 'BatchMode=yes',
       '-o', 'ServerAliveInterval=30',
       '-o', 'ServerAliveCountMax=3',
       '-R', `80:127.0.0.1:${PORT}`,
       'nokey@localhost.run',
+      '--',
+      '--output',
+      'json',
     ],
     { stdio: ['ignore', 'pipe', 'pipe'] }
   );
 
   let syncedUrl = null;
+  let outputBuffer = '';
+
   const handleSshOutput = (chunk) => {
     const text = chunk.toString();
-    const match = text.match(/https:\/\/[a-z0-9.-]+\.lhr\.life/i);
-    if (match && match[0] !== syncedUrl) {
-      syncedUrl = match[0];
+    outputBuffer = (outputBuffer + text).slice(-8000);
+
+    // Match either explicit https://*.lhr.life or JSON "address":"*.lhr.life"
+    let foundUrl = null;
+    const httpsMatch = outputBuffer.match(/https:\/\/[a-z0-9.-]+\.lhr\.life/i);
+    if (httpsMatch) {
+      foundUrl = httpsMatch[0];
+    } else {
+      const addrMatch = outputBuffer.match(/"address"\s*:\s*"([a-z0-9.-]+\.lhr\.life)"/i);
+      if (addrMatch) {
+        foundUrl = `https://${addrMatch[1]}`;
+      }
+    }
+
+    if (foundUrl && foundUrl !== syncedUrl) {
+      syncedUrl = foundUrl;
       syncBridgeUrlToSupabase(syncedUrl, 'Túnel Respaldo HTTPS');
     }
   };
