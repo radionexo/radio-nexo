@@ -28,6 +28,8 @@ function loadEnvFile(filePath) {
 const envVars = loadEnvFile(ENV_LOCAL_PATH);
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || envVars.NEXT_PUBLIC_SUPABASE_URL;
 const SUPABASE_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || envVars.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+const CLOUDFLARE_TUNNEL_TOKEN = (process.env.CLOUDFLARE_TUNNEL_TOKEN || envVars.CLOUDFLARE_TUNNEL_TOKEN || '').trim();
+const CLOUDFLARE_TUNNEL_URL = (process.env.CLOUDFLARE_TUNNEL_URL || envVars.CLOUDFLARE_TUNNEL_URL || '').trim().replace(/\/+$/, '');
 
 function syncBridgeUrlToSupabase(bridgeUrl) {
   if (!SUPABASE_URL || !SUPABASE_KEY) {
@@ -108,6 +110,53 @@ function launchCloudflareTunnel() {
 
   tunnelAttempt++;
   const useHttp2 = tunnelAttempt >= 2;
+
+  // Permanent Cloudflare Named Tunnel mode (100% stable, fixed URL like https://antena.radionexo.co)
+  if (CLOUDFLARE_TUNNEL_TOKEN) {
+    console.log(
+      `[2/2] Conectando Túnel Permanente de Cloudflare${useHttp2 ? ' (modo HTTP/2)' : ''}...`
+    );
+    const cfArgs = ['tunnel', '--no-autoupdate'];
+    if (useHttp2) {
+      cfArgs.push('--protocol', 'http2');
+    }
+    cfArgs.push('run', '--token', CLOUDFLARE_TUNNEL_TOKEN);
+
+    tunnelProc = spawn(CLOUDFLARED_BIN, cfArgs, { stdio: ['ignore', 'pipe', 'pipe'] });
+
+    let syncedPermanent = false;
+    let lastErrorLines = [];
+    const handleNamedOutput = (chunk) => {
+      const text = chunk.toString();
+      if (!syncedPermanent && /Registered tunnel connection/i.test(text)) {
+        syncedPermanent = true;
+        tunnelAttempt = 0;
+        if (CLOUDFLARE_TUNNEL_URL) {
+          syncBridgeUrlToSupabase(CLOUDFLARE_TUNNEL_URL);
+        } else {
+          console.log('\n✅ Túnel Permanente conectado. Agrega CLOUDFLARE_TUNNEL_URL en .env.local para sincronizarlo automáticamente.\n');
+        }
+      }
+      if (/ERR|failed|error/i.test(text)) {
+        lastErrorLines = text.trim().split(/\r?\n/).slice(-3);
+      }
+    };
+
+    tunnelProc.stdout.on('data', handleNamedOutput);
+    tunnelProc.stderr.on('data', handleNamedOutput);
+
+    tunnelProc.on('exit', (code) => {
+      if (isShuttingDown) return;
+      console.warn(`[Cloudflare Túnel Permanente] Cerrado (código ${code}).`);
+      if (lastErrorLines.length > 0) {
+        console.warn('[Cloudflare Detalle]', lastErrorLines.join(' | '));
+      }
+      console.log('[Cloudflare Túnel Permanente] Reconectando en 3 segundos...');
+      setTimeout(launchCloudflareTunnel, 3000);
+    });
+    return;
+  }
+
   console.log(
     `[2/2] Abriendo túnel HTTPS ilimitado con Cloudflare${useHttp2 ? ' (modo HTTP/2)' : ''}...`
   );
