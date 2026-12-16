@@ -29,6 +29,7 @@ const envVars = loadEnvFile(ENV_LOCAL_PATH);
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || envVars.NEXT_PUBLIC_SUPABASE_URL;
 const SUPABASE_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || envVars.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 const CLOUDFLARE_TUNNEL_TOKEN = (process.env.CLOUDFLARE_TUNNEL_TOKEN || envVars.CLOUDFLARE_TUNNEL_TOKEN || '').trim();
+const CLOUDFLARE_TUNNEL_NAME = (process.env.CLOUDFLARE_TUNNEL_NAME || envVars.CLOUDFLARE_TUNNEL_NAME || '').trim();
 const CLOUDFLARE_TUNNEL_URL = (process.env.CLOUDFLARE_TUNNEL_URL || envVars.CLOUDFLARE_TUNNEL_URL || '').trim().replace(/\/+$/, '');
 
 function syncBridgeUrlToSupabase(bridgeUrl) {
@@ -112,15 +113,19 @@ function launchCloudflareTunnel() {
   const useHttp2 = tunnelAttempt >= 2;
 
   // Permanent Cloudflare Named Tunnel mode (100% stable, fixed URL like https://antena.radionexo.co)
-  if (CLOUDFLARE_TUNNEL_TOKEN) {
+  if (CLOUDFLARE_TUNNEL_TOKEN || CLOUDFLARE_TUNNEL_NAME) {
     console.log(
-      `[2/2] Conectando Túnel Permanente de Cloudflare${useHttp2 ? ' (modo HTTP/2)' : ''}...`
+      `[2/2] Conectando Túnel Permanente de Cloudflare (${CLOUDFLARE_TUNNEL_URL || CLOUDFLARE_TUNNEL_NAME})${useHttp2 ? ' (modo HTTP/2)' : ''}...`
     );
     const cfArgs = ['tunnel', '--no-autoupdate'];
     if (useHttp2) {
       cfArgs.push('--protocol', 'http2');
     }
-    cfArgs.push('run', '--token', CLOUDFLARE_TUNNEL_TOKEN);
+    if (CLOUDFLARE_TUNNEL_TOKEN) {
+      cfArgs.push('run', '--token', CLOUDFLARE_TUNNEL_TOKEN);
+    } else {
+      cfArgs.push('run', CLOUDFLARE_TUNNEL_NAME);
+    }
 
     tunnelProc = spawn(CLOUDFLARED_BIN, cfArgs, { stdio: ['ignore', 'pipe', 'pipe'] });
 
