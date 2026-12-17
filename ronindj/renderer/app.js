@@ -414,10 +414,65 @@
       btn.addEventListener('click', () => deck.toggleLoop(beats));
     });
 
-    // Waveform click-to-seek
+    // Waveform: drag red IN/OUT trim lines OR click anywhere else to seek!
     const wrap = document.getElementById(`wave-wrap-${id}`);
-    wrap.addEventListener('click', (e) => {
+    wrap.title = 'Clic: saltar · Arrastra las líneas rojas (IN/OUT) para fijar inicio y fin de mezcla';
+    let draggingTrim = null; // 'start' | 'end' | null
+
+    const getTrimHit = (clientX) => {
+      if (!deck.duration) return null;
+      const rect = wrap.getBoundingClientRect();
+      const x = clientX - rect.left;
+      const sx = ((deck.trimStart || 0) / deck.duration) * rect.width;
+      const effectiveEnd = deck.trimEnd > 0 && deck.trimEnd <= deck.duration ? deck.trimEnd : deck.duration;
+      const ex = (effectiveEnd / deck.duration) * rect.width;
+      const distS = Math.abs(x - sx);
+      const distE = Math.abs(x - ex);
+      if (distS <= 11 && distS <= distE) return 'start';
+      if (distE <= 11) return 'end';
+      return null;
+    };
+
+    wrap.addEventListener('mousemove', (e) => {
+      if (draggingTrim) return;
+      wrap.style.cursor = getTrimHit(e.clientX) ? 'ew-resize' : 'pointer';
+    });
+
+    wrap.addEventListener('mousedown', (e) => {
       if (!deck.duration) return;
+      const hit = getTrimHit(e.clientX);
+      if (hit) {
+        e.preventDefault();
+        draggingTrim = hit;
+        document.body.style.cursor = 'ew-resize';
+      }
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (!draggingTrim || !deck.duration) return;
+      const rect = wrap.getBoundingClientRect();
+      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+      const sec = ratio * deck.duration;
+      const curEnd = deck.trimEnd > 0 && deck.trimEnd <= deck.duration ? deck.trimEnd : deck.duration;
+      if (draggingTrim === 'start') {
+        deck.setTrimPoints(sec, curEnd, false);
+      } else {
+        deck.setTrimPoints(deck.trimStart || 0, sec, false);
+      }
+    });
+
+    window.addEventListener('mouseup', () => {
+      if (!draggingTrim) return;
+      const curEnd = deck.trimEnd > 0 && deck.trimEnd <= deck.duration ? deck.trimEnd : deck.duration;
+      deck.setTrimPoints(deck.trimStart || 0, curEnd, true);
+      draggingTrim = null;
+      document.body.style.cursor = '';
+      showToast(`✂️ Guardado (${deck.track?.title || 'Deck ' + id}): IN ${fmtTime(deck.trimStart)} · OUT ${fmtTime(deck.trimEnd)}`);
+    });
+
+    wrap.addEventListener('click', (e) => {
+      if (!deck.duration || draggingTrim) return;
+      if (getTrimHit(e.clientX)) return; // Don't seek when clicking directly on trim handle
       const rect = wrap.getBoundingClientRect();
       const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
       deck.seek(ratio * deck.duration);
@@ -1097,22 +1152,42 @@
       ctx.drawImage(waveCache[deck.id].played, 0, 0, px, h, 0, 0, px, h);
     }
 
-    // Visual Auto-Silence Trim overlays (leading & trailing dead-air markers)
+    // Visual & Draggable IN / OUT Trim lines (leading & trailing dead-air markers)
     if (deck.duration > 0) {
-      if (deck.trimStart > 0.25) {
-        const sx = (deck.trimStart / deck.duration) * w;
-        ctx.fillStyle = 'rgba(244, 63, 94, 0.22)';
+      const trimS = Math.max(0, deck.trimStart || 0);
+      const trimE = deck.trimEnd > 0 && deck.trimEnd <= deck.duration ? deck.trimEnd : deck.duration;
+      const sx = Math.max(2, (trimS / deck.duration) * w);
+      const ex = Math.min(w - 2, (trimE / deck.duration) * w);
+
+      // Leading trimmed zone + draggable IN handle
+      if (trimS > 0.2) {
+        ctx.fillStyle = 'rgba(244, 63, 94, 0.24)';
         ctx.fillRect(0, 0, sx, h);
-        ctx.fillStyle = '#fb7185';
-        ctx.fillRect(sx - 1, 0, 1.5, h);
       }
-      if (deck.trimEnd > 0 && deck.trimEnd < deck.duration - 0.5) {
-        const ex = (deck.trimEnd / deck.duration) * w;
-        ctx.fillStyle = 'rgba(244, 63, 94, 0.22)';
+      ctx.fillStyle = '#fb7185';
+      ctx.fillRect(sx - 1, 0, 2, h);
+      // Top handle triangle for IN
+      ctx.beginPath();
+      ctx.moveTo(sx - 1, 0);
+      ctx.lineTo(sx + 8, 0);
+      ctx.lineTo(sx - 1, 9);
+      ctx.closePath();
+      ctx.fill();
+
+      // Trailing trimmed zone + draggable OUT handle
+      if (trimE < deck.duration - 0.2) {
+        ctx.fillStyle = 'rgba(244, 63, 94, 0.24)';
         ctx.fillRect(ex, 0, w - ex, h);
-        ctx.fillStyle = '#fb7185';
-        ctx.fillRect(ex, 0, 1.5, h);
       }
+      ctx.fillStyle = '#fb7185';
+      ctx.fillRect(ex - 1, 0, 2, h);
+      // Top handle triangle for OUT
+      ctx.beginPath();
+      ctx.moveTo(ex + 1, 0);
+      ctx.lineTo(ex - 8, 0);
+      ctx.lineTo(ex + 1, 9);
+      ctx.closePath();
+      ctx.fill();
     }
 
     // Hot Cue markers

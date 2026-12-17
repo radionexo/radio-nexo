@@ -185,7 +185,8 @@ class RoninDeck {
       this.peaks = peaks;
 
       // 2. Detect leading & trailing silence bounds (Auto Cue-In & Auto Cue-Out)
-      if (!cachedMeta || !cachedMeta.trimEnd) {
+      // Never overwrite if the DJ manually dragged & saved custom IN/OUT points!
+      if (!cachedMeta || (!cachedMeta.manualTrim && !cachedMeta.trimEnd)) {
         const { trimStart, trimEnd } = detectSilenceBounds(audioBuf);
         this.trimStart = trimStart;
         this.trimEnd = trimEnd;
@@ -207,6 +208,7 @@ class RoninDeck {
         bpm: this.bpm,
         trimStart: this.trimStart,
         trimEnd: this.trimEnd,
+        manualTrim: Boolean(cachedMeta?.manualTrim),
       });
 
       this.engine.emit('deckAnalyzed', { deckId: this.id, bpm: this.bpm, peaks: this.peaks });
@@ -337,6 +339,24 @@ class RoninDeck {
       this.loop = { active: true, start, end, beats };
     }
     this.engine.emit('deckState', { deckId: this.id });
+  }
+
+  setTrimPoints(trimStart, trimEnd, persist = false) {
+    if (!this.track || !this.duration) return;
+    const minGap = Math.min(3, this.duration * 0.2);
+    const s = Math.max(0, Math.min(this.duration - minGap, Number(trimStart) || 0));
+    const e = Math.max(s + minGap, Math.min(this.duration, Number(trimEnd) || this.duration));
+    this.trimStart = s < 0.25 ? 0 : Number(s.toFixed(2));
+    this.trimEnd = e > this.duration - 0.25 ? this.duration : Number(e.toFixed(2));
+    this.cuePoint = this.trimStart;
+    if (persist) {
+      this.engine.setCachedTrackMeta(this.track.fileName, {
+        bpm: this.bpm,
+        trimStart: this.trimStart,
+        trimEnd: this.trimEnd,
+        manualTrim: true,
+      });
+    }
   }
 
   getVuLevel() {
