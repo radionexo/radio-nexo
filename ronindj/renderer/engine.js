@@ -26,6 +26,11 @@ class RoninDeck {
     this.audio.preservesPitch = true;
     this.audio.webkitPreservesPitch = true;
 
+    // Fallback: if track reaches true EOF while Auto-DJ is ON, immediately advance!
+    this.audio.addEventListener('ended', () => {
+      this.engine.handleDeckEnded(this.id);
+    });
+
     // Web Audio nodes (initialized lazily on first interaction)
     this.source = null;
     this.eqLow = null;
@@ -1139,51 +1144,67 @@ class RoninDJEngine {
     }
   }
 
+  handleDeckEnded(deckId) {
+    this.emit('deckState', { deckId });
+    if (!this.autoDjEnabled || this.autoDjTransitioning || !this.autoDjQueue.length) return;
+    const fromDeck = this.getDeck(deckId);
+    const toDeck = this.getDeck(deckId === 'A' ? 'B' : 'A');
+    if (!toDeck.isPlaying) {
+      this.triggerAutoMix(fromDeck, toDeck);
+    }
+  }
+
   async triggerAutoMix(fromDeck, toDeck) {
     if (this.autoDjTransitioning || this.autoDjQueue.length === 0) return;
     this.autoDjTransitioning = true;
-    const nextTrack = this.getNextQueueTrack();
-    if (!nextTrack) {
-      this.autoDjTransitioning = false;
-      return;
-    }
 
-    await toDeck.loadTrack(nextTrack);
-    // Auto Cue-In: skip leading silence immediately before starting crossfade!
-    if (toDeck.trimStart > 0.25) {
-      const waitMeta = () =>
-        new Promise((r) => {
-          if (toDeck.duration > 0) return r();
-          toDeck.audio.addEventListener('loadedmetadata', r, { once: true });
-          setTimeout(r, 400);
-        });
-      await waitMeta();
-      toDeck.seek(toDeck.trimStart);
-    }
-    await toDeck.play();
-
-    const startX = this.crossfader;
-    const targetX = toDeck.id === 'A' ? -1 : 1;
-    const durationMs = this.autoDjCrossfadeSec * 1000;
-    const t0 = performance.now();
-
-    const step = (now) => {
-      const p = Math.min(1, (now - t0) / durationMs);
-      this.setCrossfader(startX + (targetX - startX) * p);
-      if (p < 1) {
-        requestAnimationFrame(step);
-      } else {
-        fromDeck.pause();
+    try {
+      const nextTrack = this.getNextQueueTrack();
+      if (!nextTrack) {
         this.autoDjTransitioning = false;
-        this.checkNowPlayingSync();
+        return;
       }
-    };
-    requestAnimationFrame(step);
+
+      await toDeck.loadTrack(nextTrack);
+      // Auto Cue-In: skip leading silence immediately before starting crossfade!
+      if (toDeck.trimStart > 0.25) {
+        const waitMeta = () =>
+          new Promise((r) => {
+            if (toDeck.duration > 0) return r();
+            toDeck.audio.addEventListener('loadedmetadata', r, { once: true });
+            setTimeout(r, 400);
+          });
+        await waitMeta();
+        toDeck.seek(toDeck.trimStart);
+      }
+      await toDeck.play();
+
+      const startX = this.crossfader;
+      const targetX = toDeck.id === 'A' ? -1 : 1;
+      const durationMs = Math.max(1000, this.autoDjCrossfadeSec * 1000);
+      const t0 = Date.now();
+
+      // Use setInterval instead of requestAnimationFrame so crossfade NEVER freezes
+      // when RoninDJ window is minimized or in the background!
+      const fadeTimer = setInterval(() => {
+        const p = Math.min(1, (Date.now() - t0) / durationMs);
+        this.setCrossfader(startX + (targetX - startX) * p);
+        if (p >= 1) {
+          clearInterval(fadeTimer);
+          fromDeck.pause();
+          this.autoDjTransitioning = false;
+          this.checkNowPlayingSync();
+        }
+      }, 40);
+    } catch (err) {
+      console.error('[Auto-DJ] Transition error:', err);
+      this.autoDjTransitioning = false;
+    }
   }
 
-  // Loop monitor + Auto-DJ trigger (runs smoothly in background)
+  // Loop monitor + Auto-DJ trigger (uses setInterval so it works reliably even when minimized!)
   startLoopMonitor() {
-    const tick = () => {
+    setInterval(() => {
       for (const deck of [this.deckA, this.deckB]) {
         if (deck.loop.active && deck.isPlaying && deck.currentTime >= deck.loop.end) {
           deck.seek(deck.loop.start);
@@ -1192,30 +1213,35 @@ class RoninDJEngine {
 
       // Check Auto-DJ trigger using smart Cue-Out (skips trailing silence so zero dead air!)
       if (this.autoDjEnabled && !this.autoDjTransitioning && this.autoDjQueue.length > 0) {
-        if (this.deckA.isPlaying && this.deckA.duration > 15) {
-          const effectiveEndA =
-            this.deckA.trimEnd > 10 && this.deckA.trimEnd <= this.deckA.duration
-              ? this.deckA.trimEnd
-              : this.deckA.duration;
-          const rem = effectiveEndA - this.deckA.currentTime;
-          if (rem <= this.autoDjCrossfadeSec && rem > -1) {
-            this.triggerAutoMix(this.deckA, this.deckB);
-          }
-        } else if (this.deckB.isPlaying && this.deckB.duration > 15) {
-          const effectiveEndB =
-            this.deckB.trimEnd > 10 && this.deckB.trimEnd <= this.deckB.duration
-              ? this.deckB.trimEnd
-              : this.deckB.duration;
-          const rem = effectiveEndB - this.deckB.currentTime;
-          if (rem <= this.autoDjCrossfadeSec && rem > -1) {
-            this.triggerAutoMix(this.deckB, this.deckA);
+        const aPlaying = this.deckA.isPlaying;
+        const bPlaying = this.deckB.isPlaying;
+
+        // Pick the currently active audible deck
+        let activeDeck = null;
+        let idleDeck = null;
+        if (aPlaying && !bPlaying) {
+          activeDeck = this.deckA;
+          idleDeck = this.deckB;
+        } else if (bPlaying && !aPlaying) {
+          activeDeck = this.deckB;
+          idleDeck = this.deckA;
+        } else if (aPlaying && bPlaying) {
+          activeDeck = this.crossfader <= 0 ? this.deckA : this.deckB;
+          idleDeck = activeDeck.id === 'A' ? this.deckB : this.deckA;
+        }
+
+        if (activeDeck && idleDeck && activeDeck.duration > 5) {
+          const effectiveEnd =
+            activeDeck.trimEnd > 5 && activeDeck.trimEnd <= activeDeck.duration
+              ? activeDeck.trimEnd
+              : activeDeck.duration;
+          const rem = effectiveEnd - activeDeck.currentTime;
+          if (rem <= this.autoDjCrossfadeSec) {
+            this.triggerAutoMix(activeDeck, idleDeck);
           }
         }
       }
-
-      requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
+    }, 150);
   }
 
   getMasterVu() {
