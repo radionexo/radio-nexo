@@ -573,14 +573,37 @@ body {
   cursor: pointer;
 }
 
-/* BOTTOM LIBRARY + AUTO-DJ */
+/* BOTTOM LIBRARY + AUTO-DJ (RESIZABLE SPLIT PANELS) */
 .library-section {
   flex: 1;
   min-height: 0;
-  display: grid;
-  grid-template-columns: 205px minmax(0, 1fr) 255px;
-  gap: 8px;
+  display: flex;
+  align-items: stretch;
+  gap: 0;
   padding: 0 10px 10px;
+}
+
+.panel-resizer {
+  width: 9px;
+  cursor: col-resize;
+  flex-shrink: 0;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.panel-resizer::after {
+  content: '';
+  width: 3px;
+  height: 44px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.14);
+  transition: background 0.15s, height 0.15s;
+}
+.panel-resizer:hover::after,
+.panel-resizer.active::after {
+  background: var(--gold);
+  height: 72px;
 }
 
 .lib-panel {

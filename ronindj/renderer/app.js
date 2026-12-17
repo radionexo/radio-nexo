@@ -1195,6 +1195,78 @@
   await loadLibrary(currentMusicDir);
   engine.restoreQueue(allTracks);
 
+  // =========================================================================
+  // 8. RESIZABLE SPLIT PANELS (GÉNEROS | BIBLIOTECA | AUTO-DJ)
+  // =========================================================================
+  const panelGenres = document.getElementById('panel-genres');
+  const panelAutodj = document.getElementById('panel-autodj');
+  const resizerLeft = document.getElementById('resizer-left');
+  const resizerRight = document.getElementById('resizer-right');
+
+  const DEFAULT_GENRES_W = 210;
+  const DEFAULT_AUTODJ_W = 290;
+
+  function applySavedPanelWidths() {
+    try {
+      const saved = JSON.parse(localStorage.getItem('ronindj_panel_widths_v1') || 'null');
+      if (saved) {
+        if (saved.genres) panelGenres.style.width = `${Math.max(140, Math.min(440, saved.genres))}px`;
+        if (saved.autodj) panelAutodj.style.width = `${Math.max(200, Math.min(600, saved.autodj))}px`;
+      }
+    } catch {}
+  }
+  applySavedPanelWidths();
+
+  function savePanelWidths() {
+    try {
+      localStorage.setItem(
+        'ronindj_panel_widths_v1',
+        JSON.stringify({
+          genres: Math.round(panelGenres.getBoundingClientRect().width),
+          autodj: Math.round(panelAutodj.getBoundingClientRect().width),
+        })
+      );
+    } catch {}
+  }
+
+  function bindResizer(handleEl, panelEl, direction, minW, maxW, defaultW) {
+    let dragging = false;
+    let startX = 0;
+    let startW = 0;
+
+    handleEl.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      dragging = true;
+      startX = e.clientX;
+      startW = panelEl.getBoundingClientRect().width;
+      handleEl.classList.add('active');
+      document.body.style.cursor = 'col-resize';
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (!dragging) return;
+      const dx = e.clientX - startX;
+      const nextW = Math.max(minW, Math.min(maxW, startW + dx * direction));
+      panelEl.style.width = `${Math.round(nextW)}px`;
+    });
+
+    window.addEventListener('mouseup', () => {
+      if (!dragging) return;
+      dragging = false;
+      handleEl.classList.remove('active');
+      document.body.style.cursor = '';
+      savePanelWidths();
+    });
+
+    handleEl.addEventListener('dblclick', () => {
+      panelEl.style.width = `${defaultW}px`;
+      savePanelWidths();
+    });
+  }
+
+  bindResizer(resizerLeft, panelGenres, 1, 140, 440, DEFAULT_GENRES_W);
+  bindResizer(resizerRight, panelAutodj, -1, 200, 600, DEFAULT_AUTODJ_W);
+
   function escapeHtml(str) {
     return String(str || '')
       .replace(/&/g, '&amp;')

@@ -223,10 +223,10 @@
     </div>
   </section>
 
-  <!-- MUSIC LIBRARY + AUTO-DJ QUEUE -->
-  <section class="library-section">
+  <!-- MUSIC LIBRARY + AUTO-DJ QUEUE (RESIZABLE SPLIT PANELS) -->
+  <section class="library-section" id="library-section">
     <!-- Folders -->
-    <div class="lib-panel">
+    <div class="lib-panel" id="panel-genres" style="width:210px;flex-shrink:0;">
       <div class="lib-head">
         <span>📁 Géneros</span>
         <div style="display:flex;gap:4px;">
@@ -237,8 +237,10 @@
       <div class="folder-list" id="folder-list"></div>
     </div>
 
+    <div class="panel-resizer" id="resizer-left" title="Arrastra para ajustar ancho · Doble clic para restablecer"></div>
+
     <!-- Track Browser -->
-    <div class="lib-panel">
+    <div class="lib-panel" id="panel-library" style="flex:1;min-width:260px;">
       <div class="lib-head">
         <span id="lib-count">🎵 Biblioteca (0)</span>
         <input type="text" id="search-input" class="search-input" placeholder="Buscar canción, artista o género..." />
@@ -247,8 +249,10 @@
       <div class="track-table-wrap" id="track-list"></div>
     </div>
 
+    <div class="panel-resizer" id="resizer-right" title="Arrastra para ajustar ancho · Doble clic para restablecer"></div>
+
     <!-- Auto-DJ Queue -->
-    <div class="lib-panel">
+    <div class="lib-panel" id="panel-autodj" style="width:290px;flex-shrink:0;">
       <div class="lib-head">
         <span>🤖 Auto-DJ / Cola</span>
         <button id="btn-autodj" class="load-btn">OFF</button>
