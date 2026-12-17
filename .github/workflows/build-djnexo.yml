@@ -1,0 +1,85 @@
+name: Build DJ NEXO Installers (Mac & Windows)
+
+on:
+  push:
+    tags:
+      - 'djnexo-v*'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Versión del release (ej: djnexo-v1.0.0)'
+        required: true
+        default: 'djnexo-v1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install dependencies in ronindj
+        working-directory: ronindj
+        run: npm install --no-audit --no-fund
+
+      - name: Build macOS (.dmg)
+        if: runner.os == 'macOS'
+        working-directory: ronindj
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+        run: npm run dist:mac
+
+      - name: Build Windows (.exe)
+        if: runner.os == 'Windows'
+        working-directory: ronindj
+        run: npm run dist:win
+
+      - name: Upload installer artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: installers-${{ runner.os }}
+          path: |
+            ronindj/dist/*.dmg
+            ronindj/dist/*.exe
+
+  publish:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all installer artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-files
+          merge-multiple: true
+
+      - name: Create GitHub Release with Mac & Windows installers
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.release_tag || github.ref_name }}
+          name: "DJ NEXO (${{ github.event.inputs.release_tag || github.ref_name }}) — Mac & Windows"
+          body: |
+            ## 🎧 DJ NEXO — Consola Profesional de Radio Nexo
+            Descarga el instalador para tu computador:
+            - **Mac (M1 / M2 / M3 / M4):** `DJ-NEXO-Mac-arm64.dmg`
+            - **Mac (Intel):** `DJ-NEXO-Mac-x64.dmg`
+            - **Windows (64-bit):** `DJ-NEXO-Windows-Setup.exe`
+          files: |
+            release-files/*.dmg
+            release-files/*.exe
+          draft: false
+          prerelease: false
