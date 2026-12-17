@@ -65,7 +65,7 @@ function parseTrackMeta(fileName) {
     const title = base.slice(dashIdx + 3).trim();
     if (artist && title) return { artist, title };
   }
-  return { artist: 'RoninDJ · Radio Nexo', title: base };
+  return { artist: 'DJ NEXO · Radio Nexo', title: base };
 }
 
 // Local HTTP Media Server with Range support + CORS (for Web Audio API & Canvas Waveform decoding)
@@ -457,7 +457,7 @@ async function releaseBroadcastLock(dj) {
 
 // Sync Now Playing title/artist to Supabase + Radio Exodus Icecast metadata
 async function syncNowPlaying(title, artist) {
-  const cleanTitle = (title || 'RoninDJ EN VIVO').trim().slice(0, 80);
+  const cleanTitle = (title || 'DJ NEXO EN VIVO').trim().slice(0, 80);
   const cleanArtist = (artist || 'Radio Nexo · Sesión en Directo').trim().slice(0, 80);
 
   // 1. Push to active bridge-server (local or remote antena.radionexo.co) -> Radio Exodus Icecast 2 metadata
@@ -510,7 +510,7 @@ function createWindow() {
     height: 920,
     minWidth: 1180,
     minHeight: 740,
-    title: 'DJ NEXO · RoninDJ — Consola Profesional · Radio Nexo',
+    title: 'DJ NEXO — Consola Profesional · Radio Nexo',
     backgroundColor: '#090a0d',
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     autoHideMenuBar: true,
@@ -549,7 +549,7 @@ app.whenReady().then(async () => {
 
   ipcMain.handle('library:pickFolder', async () => {
     const res = await dialog.showOpenDialog(mainWindow, {
-      title: 'Seleccionar carpeta de música para RoninDJ',
+      title: 'Seleccionar carpeta de música para DJ NEXO',
       defaultPath: fs.existsSync(DEFAULT_MUSIC_DIR) ? DEFAULT_MUSIC_DIR : os.homedir(),
       properties: ['openDirectory'],
     });

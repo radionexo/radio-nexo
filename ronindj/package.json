@@ -1,14 +1,14 @@
 {
   "name": "ronindj",
   "version": "1.0.0",
-  "description": "DJ NEXO (RoninDJ) — Consola DJ Profesional exclusiva para Radio Nexo",
+  "description": "DJ NEXO — Consola DJ Profesional exclusiva para Radio Nexo",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
     "dist:mac": "electron-builder --mac dmg",
     "dist:win": "electron-builder --win nsis"
   },
-  "author": "RoninDJ / Radio Nexo",
+  "author": "Radio Nexo",
   "license": "MIT",
   "devDependencies": {
     "electron": "^35.0.0",
