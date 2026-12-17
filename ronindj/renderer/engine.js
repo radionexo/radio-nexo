@@ -1080,10 +1080,32 @@ class RoninDJEngine {
   }
 
   // Auto-DJ Queue & Smooth Crossfade Automation (non-destructive persistent playlist!)
+  peekNextQueueTrack() {
+    if (!this.autoDjQueue.length) return null;
+    const nextIdx = (this.autoDjCursor + 1) % this.autoDjQueue.length;
+    return this.autoDjQueue[nextIdx] || null;
+  }
+
+  preloadNextIntoIdleDeck() {
+    if (!this.autoDjEnabled || this.autoDjTransitioning || !this.autoDjQueue.length) return;
+    const nextTrack = this.peekNextQueueTrack();
+    if (!nextTrack) return;
+
+    let idleDeck = null;
+    if (this.deckA.isPlaying && !this.deckB.isPlaying) idleDeck = this.deckB;
+    else if (this.deckB.isPlaying && !this.deckA.isPlaying) idleDeck = this.deckA;
+    if (!idleDeck) return;
+
+    // Avoid reloading if the exact next track is already mounted on the idle deck
+    if (idleDeck.track && idleDeck.track.filePath === nextTrack.filePath) return;
+    idleDeck.loadTrack(nextTrack);
+  }
+
   addToQueue(track) {
     this.autoDjQueue.push(track);
     this.saveQueue();
     this.emit('queueChanged', this.autoDjQueue);
+    this.preloadNextIntoIdleDeck();
   }
 
   insertInQueue(index, track) {
@@ -1091,6 +1113,7 @@ class RoninDJEngine {
     if (this.autoDjCursor >= index) this.autoDjCursor++;
     this.saveQueue();
     this.emit('queueChanged', this.autoDjQueue);
+    this.preloadNextIntoIdleDeck();
   }
 
   removeFromQueue(index) {
@@ -1099,6 +1122,7 @@ class RoninDJEngine {
     else if (this.autoDjCursor > index) this.autoDjCursor--;
     this.saveQueue();
     this.emit('queueChanged', this.autoDjQueue);
+    this.preloadNextIntoIdleDeck();
   }
 
   moveQueueItem(fromIdx, toIdx) {
@@ -1122,6 +1146,7 @@ class RoninDJEngine {
     }
     this.saveQueue();
     this.emit('queueChanged', this.autoDjQueue);
+    this.preloadNextIntoIdleDeck();
   }
 
   getNextQueueTrack() {
@@ -1135,12 +1160,21 @@ class RoninDJEngine {
   setAutoDj(enabled) {
     this.autoDjEnabled = Boolean(enabled);
     this.emit('autoDjState', { enabled: this.autoDjEnabled });
-    if (this.autoDjEnabled && !this.deckA.isPlaying && !this.deckB.isPlaying && this.autoDjQueue.length > 0) {
+    if (!this.autoDjEnabled || !this.autoDjQueue.length) return;
+
+    if (!this.deckA.isPlaying && !this.deckB.isPlaying) {
       const next = this.getNextQueueTrack();
       if (next) {
         this.setCrossfader(-1);
-        this.deckA.loadTrack(next).then(() => this.deckA.play());
+        this.deckA.loadTrack(next).then(async () => {
+          await this.deckA.play();
+          // Immediately pre-load the following track onto Deck B!
+          this.preloadNextIntoIdleDeck();
+        });
       }
+    } else {
+      // One deck is already playing -> immediately mount the next song on the other deck!
+      this.preloadNextIntoIdleDeck();
     }
   }
 
@@ -1165,7 +1199,10 @@ class RoninDJEngine {
         return;
       }
 
-      await toDeck.loadTrack(nextTrack);
+      // Skip reload if the track was already pre-loaded onto toDeck!
+      if (!toDeck.track || toDeck.track.filePath !== nextTrack.filePath) {
+        await toDeck.loadTrack(nextTrack);
+      }
       // Auto Cue-In: skip leading silence immediately before starting crossfade!
       if (toDeck.trimStart > 0.25) {
         const waitMeta = () =>
@@ -1176,6 +1213,8 @@ class RoninDJEngine {
           });
         await waitMeta();
         toDeck.seek(toDeck.trimStart);
+      } else {
+        toDeck.seek(0);
       }
       await toDeck.play();
 
@@ -1194,6 +1233,8 @@ class RoninDJEngine {
           fromDeck.pause();
           this.autoDjTransitioning = false;
           this.checkNowPlayingSync();
+          // Immediately pre-load the next queued song onto the newly freed deck!
+          this.preloadNextIntoIdleDeck();
         }
       }, 40);
     } catch (err) {
