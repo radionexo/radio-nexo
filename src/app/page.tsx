@@ -80,6 +80,7 @@ export default function NexoRadioPublicPage() {
   }, [mobileTab]);
 
   const discordInviteUrl = stationState.discord_url || 'https://discord.gg/9AksstuAC';
+  const whatsappChannelUrl = 'https://whatsapp.com/channel/0029VbE8iyG6BIEmBpfKPK0g';
 
   return (
     <div className="relative h-screen bg-[#07080b] text-[#f3f4f6] flex flex-col font-sans overflow-hidden">
@@ -231,6 +232,15 @@ export default function NexoRadioPublicPage() {
             <span>Unirse a Discord</span>
             <ExternalLink className="w-4 h-4" />
           </a>
+          <a
+            href={whatsappChannelUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="w-full flex items-center justify-between px-4 py-2.5 rounded-xl font-semibold text-sm text-[#25D366] bg-[#25D366]/10 border border-[#25D366]/25"
+          >
+            <span>Canal de WhatsApp</span>
+            <ExternalLink className="w-4 h-4" />
+          </a>
           <Link
             href="/studio/login"
             className="w-full flex items-center justify-between px-4 py-2.5 rounded-xl font-medium text-sm text-gray-400 hover:text-[#e5b45f]"
@@ -324,6 +334,24 @@ export default function NexoRadioPublicPage() {
                   Unirse
                 </span>
               </a>
+
+              {/* WhatsApp Channel Link */}
+              <a
+                href={whatsappChannelUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl font-medium text-sm text-gray-400 hover:text-white hover:bg-[#25D366]/15 hover:border-[#25D366]/30 border border-transparent transition-all group"
+              >
+                <div className="flex items-center gap-3">
+                  <svg className="w-4 h-4 text-[#25D366] fill-current group-hover:scale-110 transition-transform" viewBox="0 0 24 24">
+                    <path d="M12.031 2c-5.516 0-9.969 4.453-9.969 9.969 0 1.766.469 3.484 1.344 5l-1.406 5.156 5.281-1.391c1.469.797 3.109 1.219 4.75 1.219 5.516 0 9.969-4.453 9.969-9.984 0-5.516-4.453-9.969-9.969-9.969zm5.813 14.094c-.25.703-1.438 1.344-2 1.422-.516.078-1.188.109-1.922-.125-.453-.141-1.031-.344-1.766-.656-3.109-1.344-5.141-4.5-5.297-4.703-.156-.203-1.266-1.688-1.266-3.219s.797-2.281 1.078-2.594c.281-.312.625-.391.828-.391s.422.016.609.016c.188 0 .453-.078.703.531.266.625.891 2.172.969 2.328.078.156.125.344.031.547-.109.203-.156.344-.312.531-.156.188-.328.406-.469.547-.156.156-.328.328-.141.641.188.312.828 1.359 1.781 2.203 1.219 1.094 2.25 1.438 2.562 1.594.312.156.5.125.688-.078.188-.203.781-.922 1-.1.219-.312.422-.266.719-.156.297.109 1.875.891 2.203 1.047.328.156.547.234.625.375.078.141.078.812-.172 1.516z"/>
+                  </svg>
+                  <span>WhatsApp</span>
+                </div>
+                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#25D366]/20 text-[#25D366] border border-[#25D366]/30">
+                  Seguir
+                </span>
+              </a>
             </nav>
           </div>
 
@@ -403,35 +431,55 @@ export default function NexoRadioPublicPage() {
               <PublicPlayer onOpenRequestModal={() => setIsRequestModalOpen(true)} />
             </div>
 
-            {/* Compact Discord Community Bar */}
+            {/* Compact Community Bar: Discord + WhatsApp Channel side by side */}
             <div className="mt-2 shrink-0 flex justify-center">
-              <a
-                href={discordInviteUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="relative overflow-hidden w-full max-w-lg flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-gradient-to-r from-[#5865F2]/20 via-[#121526]/90 to-[#5865F2]/15 border border-[#5865F2]/30 hover:border-[#5865F2]/60 backdrop-blur-xl shadow-lg shadow-black/30 transition-all group cursor-pointer"
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-7 h-7 rounded-lg bg-[#5865F2] flex items-center justify-center text-white shadow-md shadow-[#5865F2]/40 shrink-0 group-hover:scale-105 transition-transform">
-                    <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24">
-                      <path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994.021-.041.001-.09-.041-.106a13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.929 1.793 8.18 1.793 12.061 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.894.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/>
-                    </svg>
+              <div className="w-full max-w-2xl grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <a
+                  href={discordInviteUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="relative overflow-hidden flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl bg-gradient-to-r from-[#5865F2]/20 via-[#121526]/90 to-[#5865F2]/15 border border-[#5865F2]/30 hover:border-[#5865F2]/60 backdrop-blur-xl shadow-lg shadow-black/30 transition-all group cursor-pointer"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-7 h-7 rounded-lg bg-[#5865F2] flex items-center justify-center text-white shadow-md shadow-[#5865F2]/40 shrink-0 group-hover:scale-105 transition-transform">
+                      <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24">
+                        <path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994.021-.041.001-.09-.041-.106a13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.929 1.793 8.18 1.793 12.061 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.894.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/>
+                      </svg>
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="text-xs font-bold text-white truncate">Comunidad Discord</h3>
+                      <p className="text-[10px] text-gray-400 truncate">Pide temas y comparte 24/7</p>
+                    </div>
                   </div>
-                  <div className="min-w-0">
-                    <h3 className="text-xs font-bold text-white truncate">
-                      Comunidad Oficial en Discord
-                    </h3>
-                    <p className="text-[10px] text-gray-400 truncate">
-                      Pide temas, participa y comparte 24/7
-                    </p>
-                  </div>
-                </div>
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-bold text-[11px] text-white bg-[#5865F2] group-hover:bg-[#4752c4] shadow-md shadow-[#5865F2]/30 transition-all shrink-0">
+                    <span>Unirme</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </span>
+                </a>
 
-                <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg font-bold text-[11px] text-white bg-[#5865F2] group-hover:bg-[#4752c4] shadow-md shadow-[#5865F2]/30 transition-all shrink-0">
-                  <span>Unirme</span>
-                  <ExternalLink className="w-3 h-3" />
-                </span>
-              </a>
+                <a
+                  href={whatsappChannelUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="relative overflow-hidden flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl bg-gradient-to-r from-[#25D366]/20 via-[#0e1f17]/90 to-[#25D366]/15 border border-[#25D366]/30 hover:border-[#25D366]/60 backdrop-blur-xl shadow-lg shadow-black/30 transition-all group cursor-pointer"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-7 h-7 rounded-lg bg-[#25D366] flex items-center justify-center text-black shadow-md shadow-[#25D366]/40 shrink-0 group-hover:scale-105 transition-transform">
+                      <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24">
+                        <path d="M12.031 2c-5.516 0-9.969 4.453-9.969 9.969 0 1.766.469 3.484 1.344 5l-1.406 5.156 5.281-1.391c1.469.797 3.109 1.219 4.75 1.219 5.516 0 9.969-4.453 9.969-9.984 0-5.516-4.453-9.969-9.969-9.969zm5.813 14.094c-.25.703-1.438 1.344-2 1.422-.516.078-1.188.109-1.922-.125-.453-.141-1.031-.344-1.766-.656-3.109-1.344-5.141-4.5-5.297-4.703-.156-.203-1.266-1.688-1.266-3.219s.797-2.281 1.078-2.594c.281-.312.625-.391.828-.391s.422.016.609.016c.188 0 .453-.078.703.531.266.625.891 2.172.969 2.328.078.156.125.344.031.547-.109.203-.156.344-.312.531-.156.188-.328.406-.469.547-.156.156-.328.328-.141.641.188.312.828 1.359 1.781 2.203 1.219 1.094 2.25 1.438 2.562 1.594.312.156.5.125.688-.078.188-.203.781-.922 1-.1.219-.312.422-.266.719-.156.297.109 1.875.891 2.203 1.047.328.156.547.234.625.375.078.141.078.812-.172 1.516z"/>
+                      </svg>
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="text-xs font-bold text-white truncate">Canal de WhatsApp</h3>
+                      <p className="text-[10px] text-gray-400 truncate">Avisos en vivo y novedades</p>
+                    </div>
+                  </div>
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-bold text-[11px] text-black bg-[#25D366] group-hover:bg-[#20bd5a] shadow-md shadow-[#25D366]/30 transition-all shrink-0">
+                    <span>Seguir</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </span>
+                </a>
+              </div>
             </div>
           </main>
 
