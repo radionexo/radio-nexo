@@ -8,8 +8,20 @@ const { spawn } = require('child_process');
 
 const WORKSPACE_ROOT = path.resolve(__dirname, '..');
 const ENV_LOCAL_PATH = path.join(WORKSPACE_ROOT, '.env.local');
-const DEFAULT_MUSIC_DIR = path.join(os.homedir(), 'Downloads', 'canciones');
+const CANCIONES_DIR = path.join(os.homedir(), 'Downloads', 'canciones');
+const DEFAULT_MUSIC_DIR = fs.existsSync(CANCIONES_DIR)
+  ? CANCIONES_DIR
+  : path.join(os.homedir(), 'Music');
 const AUDIO_EXTS = new Set(['.mp3', '.m4a', '.wav', '.ogg', '.flac', '.mpeg']);
+
+// Public Radio Nexo client defaults (used automatically in packaged Mac .dmg / Windows .exe builds)
+const PUBLIC_DEFAULTS = {
+  SUPABASE_URL: 'https://apijfnueadihbcjnbeij.supabase.co',
+  SUPABASE_ANON_KEY:
+    'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFwaWpmbnVlYWRpaGJjam5iZWlqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTUzODgyMjcsImV4cCI6MjExMDk2NDIyN30.f-e0FbDziepxobyuAHwaYDocZOOlY1KyKmVH22T2i14',
+  EXTERNAL_RADIO_NAME: 'Radio Exodus',
+  TUNNEL_URL: 'https://antena.radionexo.co',
+};
 
 let mainWindow = null;
 let mediaServer = null;
@@ -34,10 +46,10 @@ function loadEnvFile(filePath) {
 }
 
 const envVars = loadEnvFile(ENV_LOCAL_PATH);
-const SUPABASE_URL = envVars.NEXT_PUBLIC_SUPABASE_URL || '';
-const SUPABASE_KEY = envVars.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
-const EXTERNAL_RADIO_NAME = envVars.EXTERNAL_RADIO_NAME || 'Radio Exodus';
-const TUNNEL_URL = envVars.CLOUDFLARE_TUNNEL_URL || 'https://antena.radionexo.co';
+const SUPABASE_URL = envVars.NEXT_PUBLIC_SUPABASE_URL || PUBLIC_DEFAULTS.SUPABASE_URL;
+const SUPABASE_KEY = envVars.NEXT_PUBLIC_SUPABASE_ANON_KEY || PUBLIC_DEFAULTS.SUPABASE_ANON_KEY;
+const EXTERNAL_RADIO_NAME = envVars.EXTERNAL_RADIO_NAME || PUBLIC_DEFAULTS.EXTERNAL_RADIO_NAME;
+const TUNNEL_URL = (envVars.CLOUDFLARE_TUNNEL_URL || PUBLIC_DEFAULTS.TUNNEL_URL).replace(/\/+$/, '');
 const LIVE_LOCK_ROW_ID = '77777777-7777-4777-8777-777777777777';
 const LOCK_TTL_MS = 180000; // 3 minutes auto-expiry safety
 
@@ -190,7 +202,7 @@ function scanMusicFolder(rootDir) {
   return result;
 }
 
-// Helper for local bridge HTTP requests
+// Helper for local bridge HTTP requests (fast 800ms timeout)
 function localBridgeRequest(method, route, payload) {
   return new Promise((resolve) => {
     const body = payload ? JSON.stringify(payload) : null;
@@ -200,7 +212,7 @@ function localBridgeRequest(method, route, payload) {
         port: 8000,
         path: route,
         method,
-        timeout: 3000,
+        timeout: 800,
         headers: body
           ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) }
           : {},
@@ -210,9 +222,9 @@ function localBridgeRequest(method, route, payload) {
         res.on('data', (c) => (data += c));
         res.on('end', () => {
           try {
-            resolve({ ok: res.statusCode >= 200 && res.statusCode < 300, data: JSON.parse(data) });
+            resolve({ ok: res.statusCode >= 200 && res.statusCode < 300, data: JSON.parse(data), mode: 'local' });
           } catch {
-            resolve({ ok: res.statusCode >= 200 && res.statusCode < 300, data });
+            resolve({ ok: res.statusCode >= 200 && res.statusCode < 300, data, mode: 'local' });
           }
         });
       }
@@ -225,6 +237,72 @@ function localBridgeRequest(method, route, payload) {
     if (body) req.write(body);
     req.end();
   });
+}
+
+// Helper for remote permanent antenna HTTPS requests (https://antena.radionexo.co)
+// Allows guest DJs on Mac or Windows anywhere to connect & broadcast directly!
+function remoteBridgeRequest(method, route, payload, baseUrl = TUNNEL_URL) {
+  return new Promise((resolve) => {
+    if (!baseUrl || !baseUrl.startsWith('https://')) {
+      return resolve({ ok: false, error: 'no-remote-url' });
+    }
+    const endpoint = new URL(route, baseUrl);
+    const body = payload ? JSON.stringify(payload) : null;
+    const req = https.request(
+      endpoint,
+      {
+        method,
+        timeout: 4000,
+        headers: body
+          ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) }
+          : {},
+      },
+      (res) => {
+        let data = '';
+        res.on('data', (c) => (data += c));
+        res.on('end', () => {
+          try {
+            resolve({
+              ok: res.statusCode >= 200 && res.statusCode < 300,
+              data: JSON.parse(data),
+              mode: 'remote',
+              baseUrl,
+            });
+          } catch {
+            resolve({ ok: res.statusCode >= 200 && res.statusCode < 300, data, mode: 'remote', baseUrl });
+          }
+        });
+      }
+    );
+    req.on('error', () => resolve({ ok: false, error: 'remote-offline' }));
+    req.on('timeout', () => {
+      req.destroy();
+      resolve({ ok: false, error: 'remote-timeout' });
+    });
+    if (body) req.write(body);
+    req.end();
+  });
+}
+
+// Smart Dual-Path Bridge Request: prefers local 127.0.0.1:8000, falls back seamlessly to https://antena.radionexo.co
+async function smartBridgeRequest(method, route, payload) {
+  const local = await localBridgeRequest(method, route, payload);
+  if (local.ok) return local;
+  return remoteBridgeRequest(method, route, payload, TUNNEL_URL);
+}
+
+// Resolve active WebSocket URL for live broadcast (local ws:// or remote wss://antena.radionexo.co/broadcast)
+async function resolveBroadcastWsUrl() {
+  const local = await localBridgeRequest('GET', '/status');
+  if (local.ok) {
+    return { ok: true, wsUrl: 'ws://127.0.0.1:8000/broadcast', mode: 'local' };
+  }
+  const remote = await remoteBridgeRequest('GET', '/status', null, TUNNEL_URL);
+  if (remote.ok) {
+    const wssBase = TUNNEL_URL.replace(/^https:\/\//i, 'wss://');
+    return { ok: true, wsUrl: `${wssBase}/broadcast`, mode: 'remote' };
+  }
+  return { ok: false, error: 'La antena de Radio Nexo está apagada en este momento.' };
 }
 
 // Generic Supabase HTTPS JSON helper
@@ -382,8 +460,8 @@ async function syncNowPlaying(title, artist) {
   const cleanTitle = (title || 'RoninDJ EN VIVO').trim().slice(0, 80);
   const cleanArtist = (artist || 'Radio Nexo · Sesión en Directo').trim().slice(0, 80);
 
-  // 1. Push to local bridge-server -> Radio Exodus Icecast 2 metadata
-  await localBridgeRequest('POST', '/external-metadata', {
+  // 1. Push to active bridge-server (local or remote antena.radionexo.co) -> Radio Exodus Icecast 2 metadata
+  await smartBridgeRequest('POST', '/external-metadata', {
     title: cleanTitle,
     subtitle: cleanArtist,
   });
@@ -496,19 +574,21 @@ app.whenReady().then(async () => {
     };
   });
 
-  ipcMain.handle('bridge:status', () => localBridgeRequest('GET', '/status'));
+  ipcMain.handle('bridge:status', () => smartBridgeRequest('GET', '/status'));
+
+  ipcMain.handle('bridge:wsUrl', () => resolveBroadcastWsUrl());
 
   ipcMain.handle('bridge:setTarget', (_evt, target) =>
-    localBridgeRequest('POST', '/broadcast-target', { target })
+    smartBridgeRequest('POST', '/broadcast-target', { target })
   );
 
   ipcMain.handle('bridge:start', async () => {
-    const check = await localBridgeRequest('GET', '/status');
-    if (check.ok) return { ok: true, alreadyRunning: true };
+    const check = await smartBridgeRequest('GET', '/status');
+    if (check.ok) return { ok: true, alreadyRunning: true, mode: check.mode };
 
     const tunnelScript = path.join(WORKSPACE_ROOT, 'bridge-server', 'start-tunnel.js');
     if (!fs.existsSync(tunnelScript)) {
-      return { ok: false, error: 'No se encontró bridge-server/start-tunnel.js' };
+      return { ok: false, error: 'La antena central de Radio Nexo está apagada. Pide al administrador encenderla.' };
     }
     bridgeChild = spawn(process.execPath, [tunnelScript], {
       cwd: path.join(WORKSPACE_ROOT, 'bridge-server'),

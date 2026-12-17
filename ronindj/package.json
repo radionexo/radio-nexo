@@ -1,14 +1,64 @@
 {
   "name": "ronindj",
   "version": "1.0.0",
-  "description": "RoninDJ — Consola DJ Profesional exclusiva para Radio Nexo",
+  "description": "DJ NEXO (RoninDJ) — Consola DJ Profesional exclusiva para Radio Nexo",
   "main": "main.js",
   "scripts": {
-    "start": "electron ."
+    "start": "electron .",
+    "dist:mac": "electron-builder --mac dmg",
+    "dist:win": "electron-builder --win nsis"
   },
   "author": "RoninDJ / Radio Nexo",
   "license": "MIT",
   "devDependencies": {
-    "electron": "^35.0.0"
+    "electron": "^35.0.0",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "co.radionexo.djnexo",
+    "productName": "DJ NEXO",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "renderer/**/*",
+      "package.json"
+    ],
+    "mac": {
+      "category": "public.app-category.music",
+      "icon": "renderer/logo-djnexo.png",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": ["arm64", "x64"]
+        }
+      ],
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "DJ NEXO necesita acceso al micrófono para hablar en vivo y usar Talkover en Radio Nexo."
+      },
+      "identity": null
+    },
+    "dmg": {
+      "artifactName": "DJ-NEXO-Mac-${arch}.${ext}"
+    },
+    "win": {
+      "icon": "renderer/logo-djnexo.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ],
+      "artifactName": "DJ-NEXO-Windows-Setup.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "DJ NEXO"
+    }
   }
 }

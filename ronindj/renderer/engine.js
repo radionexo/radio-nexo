@@ -1018,21 +1018,29 @@ class RoninDJEngine {
     }
   }
 
-  // Live Broadcast to local bridge-server (Radio Nexo + Radio Exodus)
+  // Live Broadcast to local or remote Radio Nexo antenna (ws://127.0.0.1:8000 or wss://antena.radionexo.co)
   async startBroadcast() {
     this.ensureAudioContext();
     if (this.ctx.state === 'suspended') await this.ctx.resume();
     if (this.isBroadcasting) return;
 
-    const status = await window.roninAPI.getBridgeStatus();
-    if (!status.ok) {
-      this.emit('toast', 'Encendiendo antena de Radio Nexo automáticamente...');
-      await window.roninAPI.startBridge();
-      await new Promise((r) => setTimeout(r, 2500));
+    let wsInfo = await window.roninAPI.getBroadcastWsUrl();
+    if (!wsInfo.ok) {
+      this.emit('toast', 'Buscando / encendiendo antena de Radio Nexo...');
+      const startRes = await window.roninAPI.startBridge();
+      if (startRes.ok) {
+        await new Promise((r) => setTimeout(r, 2500));
+        wsInfo = await window.roninAPI.getBroadcastWsUrl();
+      }
+    }
+
+    if (!wsInfo.ok || !wsInfo.wsUrl) {
+      this.emit('toast', wsInfo.error || 'La antena de Radio Nexo está apagada.');
+      return false;
     }
 
     return new Promise((resolve) => {
-      const ws = new WebSocket('ws://127.0.0.1:8000/broadcast');
+      const ws = new WebSocket(wsInfo.wsUrl);
       this.ws = ws;
 
       ws.onopen = () => {
@@ -1053,12 +1061,18 @@ class RoninDJEngine {
         this.lastSyncedTrackKey = '';
         this.checkNowPlayingSync();
         this.emit('broadcastState', { active: true });
+        this.emit(
+          'toast',
+          wsInfo.mode === 'remote'
+            ? '📡 ¡AL AIRE conectado a antena.radionexo.co!'
+            : '📡 ¡AL AIRE conectado a antena local!'
+        );
         resolve(true);
       };
 
       ws.onerror = () => {
         this.stopBroadcast();
-        this.emit('toast', 'No se pudo conectar con la antena local (puerto 8000).');
+        this.emit('toast', 'No se pudo conectar con la antena de Radio Nexo.');
         resolve(false);
       };
 

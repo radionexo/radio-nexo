@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('roninAPI', {
   pickFolder: () => ipcRenderer.invoke('library:pickFolder'),
   pickFxAudioFile: () => ipcRenderer.invoke('fx:pickAudioFile'),
   getBridgeStatus: () => ipcRenderer.invoke('bridge:status'),
+  getBroadcastWsUrl: () => ipcRenderer.invoke('bridge:wsUrl'),
   setBroadcastTarget: (target) => ipcRenderer.invoke('bridge:setTarget', target),
   startBridge: () => ipcRenderer.invoke('bridge:start'),
   updateNowPlaying: (title, artist) =>
