@@ -128,6 +128,7 @@
     const res = await api.scanLibrary(dir);
     allTracks = res.tracks || [];
     folders = res.folders || [];
+    engine.setLibraryTracks(allTracks);
     renderFolders();
     renderTracks();
   }
@@ -1265,6 +1266,69 @@
     requestAnimationFrame(animate);
   }
   requestAnimationFrame(animate);
+
+  // Smart DJ Suggestions + Live Anti-Dead-Air toggle
+  function renderSuggestions(list) {
+    const el = document.getElementById('suggestions-list');
+    if (!el) return;
+    if (!list || !list.length) {
+      el.innerHTML = `<div style="padding:6px;text-align:center;font-size:10px;color:var(--muted);">Carga música para ver sugerencias</div>`;
+      return;
+    }
+    el.innerHTML = list
+      .map(
+        (t) => `
+      <div class="sugg-item" title="${escapeHtml(t.title)} — ${escapeHtml(t.artist)} (${escapeHtml(t.genre.replace(/_/g, ' '))})">
+        <span class="sugg-text">✨ ${escapeHtml(t.title)} <em style="color:var(--muted)">· ${escapeHtml(t.artist)}</em></span>
+        <div style="display:flex;gap:3px;flex-shrink:0;">
+          <button class="load-btn q" data-sugg-q="${t.id}" title="Agregar a cola Auto-DJ">+</button>
+          <button class="load-btn" data-sugg-mix="${t.id}" title="Mezclar ahora">▶</button>
+        </div>
+      </div>`
+      )
+      .join('');
+
+    el.querySelectorAll('[data-sugg-q]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const trk = allTracks.find((x) => x.id === btn.dataset.suggQ);
+        if (trk) {
+          engine.addToQueue(trk);
+          showToast(`+ Cola: ${trk.title}`);
+          renderSuggestions(engine.getSmartSuggestions(4));
+        }
+      });
+    });
+
+    el.querySelectorAll('[data-sugg-mix]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const trk = allTracks.find((x) => x.id === btn.dataset.suggMix);
+        if (!trk) return;
+        if (engine.deckA.isPlaying) engine.triggerAutoMixWithTrack(engine.deckA, engine.deckB, trk);
+        else if (engine.deckB.isPlaying) engine.triggerAutoMixWithTrack(engine.deckB, engine.deckA, trk);
+        else engine.deckA.loadTrack(trk).then(() => engine.deckA.play());
+      });
+    });
+  }
+
+  engine.on('suggestionsUpdated', renderSuggestions);
+  engine.on('deckLoaded', () => renderSuggestions(engine.getSmartSuggestions(4)));
+
+  document.getElementById('btn-refresh-sugg').addEventListener('click', () => {
+    renderSuggestions(engine.getSmartSuggestions(4));
+  });
+
+  const btnNeverSilence = document.getElementById('btn-never-silence');
+  btnNeverSilence.addEventListener('click', () => {
+    engine.neverSilenceLive = !engine.neverSilenceLive;
+    btnNeverSilence.style.background = engine.neverSilenceLive ? 'rgba(16,185,129,0.2)' : '';
+    btnNeverSilence.style.color = engine.neverSilenceLive ? '#34d399' : 'var(--muted)';
+    btnNeverSilence.style.borderColor = engine.neverSilenceLive ? 'rgba(16,185,129,0.4)' : '';
+    showToast(
+      engine.neverSilenceLive
+        ? '🛡️ Anti-Silencio EN VIVO activado (nunca quedará sin música)'
+        : 'Anti-Silencio desactivado'
+    );
+  });
 
   // Initial library scan + restore saved Auto-DJ playlist automatically
   await loadLibrary(currentMusicDir);

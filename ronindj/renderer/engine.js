@@ -524,6 +524,11 @@ class RoninDJEngine {
     this.autoDjCrossfadeSec = 8;
     this.autoDjTransitioning = false;
 
+    // Live Anti-Dead-Air Failsafe + Smart DJ Suggestions
+    this.neverSilenceLive = true; // Auto-picks & mixes next suggested track when live if nothing queued
+    this.libraryTracks = [];
+    this.recentHistory = []; // Recently played filePaths (last 20) to avoid repeats
+
     // MIDI
     this.midiAccess = null;
     this.midiDevices = [];
@@ -1096,7 +1101,69 @@ class RoninDJEngine {
     this.lastSyncedTrackKey = key;
 
     window.roninAPI.updateNowPlaying(activeDeck.track.title, activeDeck.track.artist);
+    this.recordPlayedTrack(activeDeck.track);
     this.emit('nowPlayingSynced', activeDeck.track);
+  }
+
+  setLibraryTracks(tracks) {
+    this.libraryTracks = Array.isArray(tracks) ? tracks : [];
+    this.emit('suggestionsUpdated', this.getSmartSuggestions(4));
+  }
+
+  recordPlayedTrack(track) {
+    if (!track || !track.filePath) return;
+    this.recentHistory = [
+      track.filePath,
+      ...this.recentHistory.filter((p) => p !== track.filePath),
+    ].slice(0, 25);
+    this.emit('suggestionsUpdated', this.getSmartSuggestions(4));
+  }
+
+  getActivePlayingDeck() {
+    const aPlaying = this.deckA.isPlaying;
+    const bPlaying = this.deckB.isPlaying;
+    if (aPlaying && !bPlaying) return this.deckA;
+    if (bPlaying && !aPlaying) return this.deckB;
+    if (aPlaying && bPlaying) return this.crossfader <= 0 ? this.deckA : this.deckB;
+    return this.deckA.track ? this.deckA : this.deckB.track ? this.deckB : null;
+  }
+
+  // Smart DJ Next-Track Suggestions: matches genre + closest cached BPM + avoids recent repeats
+  getSmartSuggestions(limit = 4) {
+    if (!this.libraryTracks.length) return [];
+    const activeDeck = this.getActivePlayingDeck();
+    const curTrack = activeDeck?.track || null;
+    const curGenre = curTrack?.genre || '';
+    const curBpm = activeDeck?.effectiveBpm || 120;
+
+    const recentSet = new Set(this.recentHistory);
+    if (this.deckA.track) recentSet.add(this.deckA.track.filePath);
+    if (this.deckB.track) recentSet.add(this.deckB.track.filePath);
+
+    // Filter out duplicates/podcasts/recently played
+    let pool = this.libraryTracks.filter(
+      (t) =>
+        !recentSet.has(t.filePath) &&
+        !t.genre.startsWith('_') &&
+        t.genre !== 'Podcast_y_Otros'
+    );
+    if (!pool.length) {
+      pool = this.libraryTracks.filter((t) => !curTrack || t.filePath !== curTrack.filePath);
+    }
+
+    const scored = pool.map((t) => {
+      let score = Math.random() * 8; // light freshness variety
+      if (curGenre && t.genre === curGenre) score += 50;
+      const meta = this.getCachedTrackMeta(t.fileName);
+      if (meta && meta.bpm) {
+        const diff = Math.abs(meta.bpm - curBpm);
+        score += Math.max(0, 25 - diff);
+      }
+      return { track: t, score };
+    });
+
+    scored.sort((a, b) => b.score - a.score);
+    return scored.slice(0, limit).map((x) => x.track);
   }
 
   // Auto-DJ Queue & Smooth Crossfade Automation (non-destructive persistent playlist!)
@@ -1200,25 +1267,35 @@ class RoninDJEngine {
 
   handleDeckEnded(deckId) {
     this.emit('deckState', { deckId });
-    if (!this.autoDjEnabled || this.autoDjTransitioning || !this.autoDjQueue.length) return;
+    if (this.autoDjTransitioning) return;
     const fromDeck = this.getDeck(deckId);
     const toDeck = this.getDeck(deckId === 'A' ? 'B' : 'A');
-    if (!toDeck.isPlaying) {
+    if (toDeck.isPlaying) return;
+
+    if (this.autoDjEnabled && this.autoDjQueue.length > 0) {
       this.triggerAutoMix(fromDeck, toDeck);
+    } else if (this.isBroadcasting && this.neverSilenceLive) {
+      // Live Anti-Dead-Air Failsafe: auto-mix a smart suggestion so the radio NEVER goes silent!
+      const [suggested] = this.getSmartSuggestions(1);
+      if (suggested) {
+        this.emit('toast', `🛡️ Auto-respaldo en vivo: entrando "${suggested.title}"`);
+        this.triggerAutoMixWithTrack(fromDeck, toDeck, suggested);
+      }
     }
   }
 
   async triggerAutoMix(fromDeck, toDeck) {
     if (this.autoDjTransitioning || this.autoDjQueue.length === 0) return;
+    const nextTrack = this.getNextQueueTrack();
+    if (!nextTrack) return;
+    return this.triggerAutoMixWithTrack(fromDeck, toDeck, nextTrack);
+  }
+
+  async triggerAutoMixWithTrack(fromDeck, toDeck, nextTrack) {
+    if (this.autoDjTransitioning || !nextTrack) return;
     this.autoDjTransitioning = true;
 
     try {
-      const nextTrack = this.getNextQueueTrack();
-      if (!nextTrack) {
-        this.autoDjTransitioning = false;
-        return;
-      }
-
       // Skip reload if the track was already pre-loaded onto toDeck!
       if (!toDeck.track || toDeck.track.filePath !== nextTrack.filePath) {
         await toDeck.loadTrack(nextTrack);
@@ -1237,6 +1314,7 @@ class RoninDJEngine {
         toDeck.seek(0);
       }
       await toDeck.play();
+      this.recordPlayedTrack(nextTrack);
 
       const startX = this.crossfader;
       const targetX = toDeck.id === 'A' ? -1 : 1;
@@ -1263,7 +1341,7 @@ class RoninDJEngine {
     }
   }
 
-  // Loop monitor + Auto-DJ trigger (uses setInterval so it works reliably even when minimized!)
+  // Loop monitor + Auto-DJ + Live Anti-Dead-Air trigger (uses setInterval so it works even when minimized!)
   startLoopMonitor() {
     setInterval(() => {
       for (const deck of [this.deckA, this.deckB]) {
@@ -1272,8 +1350,12 @@ class RoninDJEngine {
         }
       }
 
-      // Check Auto-DJ trigger using smart Cue-Out (skips trailing silence so zero dead air!)
-      if (this.autoDjEnabled && !this.autoDjTransitioning && this.autoDjQueue.length > 0) {
+      const shouldAutoAdvance =
+        (this.autoDjEnabled && this.autoDjQueue.length > 0) ||
+        (this.isBroadcasting && this.neverSilenceLive && this.libraryTracks.length > 0);
+
+      // Check Auto-DJ / Anti-Dead-Air trigger using smart Cue-Out (skips trailing silence!)
+      if (shouldAutoAdvance && !this.autoDjTransitioning) {
         const aPlaying = this.deckA.isPlaying;
         const bPlaying = this.deckB.isPlaying;
 
@@ -1298,7 +1380,19 @@ class RoninDJEngine {
               : activeDeck.duration;
           const rem = effectiveEnd - activeDeck.currentTime;
           if (rem <= this.autoDjCrossfadeSec) {
-            this.triggerAutoMix(activeDeck, idleDeck);
+            if (this.autoDjEnabled && this.autoDjQueue.length > 0) {
+              this.triggerAutoMix(activeDeck, idleDeck);
+            } else if (this.isBroadcasting && this.neverSilenceLive) {
+              // If DJ already mounted a song on the idle deck, play that one! Otherwise pick #1 smart suggestion!
+              const nextTrack =
+                idleDeck.track && idleDeck.track.filePath !== activeDeck.track?.filePath
+                  ? idleDeck.track
+                  : this.getSmartSuggestions(1)[0];
+              if (nextTrack) {
+                this.emit('toast', `🛡️ Nunca Silencio: mezclando "${nextTrack.title}"`);
+                this.triggerAutoMixWithTrack(activeDeck, idleDeck, nextTrack);
+              }
+            }
           }
         }
       }

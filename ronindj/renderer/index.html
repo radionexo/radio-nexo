@@ -269,6 +269,17 @@
         <button id="btn-mix-now" class="load-btn q" style="margin-left:auto;">Mezclar ⏭</button>
       </div>
       <div class="queue-list" id="queue-list"></div>
+      <!-- Smart DJ Suggestions + Live Anti-Dead-Air Guard -->
+      <div class="suggestions-box">
+        <div class="suggestions-head">
+          <span>💡 Sugerencias</span>
+          <div style="display:flex;gap:4px;align-items:center;">
+            <button id="btn-never-silence" class="load-btn" style="background:rgba(16,185,129,0.2);color:#34d399;border-color:rgba(16,185,129,0.4);" title="En vivo nunca queda en silencio: mezcla automáticamente una sugerencia si termina la canción">🛡️ Anti-Silencio</button>
+            <button id="btn-refresh-sugg" class="load-btn" title="Nuevas sugerencias">↻</button>
+          </div>
+        </div>
+        <div class="suggestions-list" id="suggestions-list"></div>
+      </div>
     </div>
   </section>
 
