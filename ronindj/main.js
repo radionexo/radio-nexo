@@ -7,7 +7,21 @@ const os = require('os');
 const { spawn } = require('child_process');
 
 const WORKSPACE_ROOT = path.resolve(__dirname, '..');
-const ENV_LOCAL_PATH = path.join(WORKSPACE_ROOT, '.env.local');
+function findLocalBridgeRoot() {
+  const candidates = [
+    WORKSPACE_ROOT,
+    path.join(os.homedir(), '.gemini', 'antigravity', 'scratch', 'Nexo Radio'),
+    path.join(os.homedir(), 'Nexo Radio'),
+  ];
+  for (const dir of candidates) {
+    if (fs.existsSync(path.join(dir, 'bridge-server', 'start-tunnel.js'))) {
+      return dir;
+    }
+  }
+  return WORKSPACE_ROOT;
+}
+const LOCAL_BRIDGE_ROOT = findLocalBridgeRoot();
+const ENV_LOCAL_PATH = path.join(LOCAL_BRIDGE_ROOT, '.env.local');
 const CANCIONES_DIR = path.join(os.homedir(), 'Downloads', 'canciones');
 const DEFAULT_MUSIC_DIR = fs.existsSync(CANCIONES_DIR)
   ? CANCIONES_DIR
@@ -619,13 +633,16 @@ app.whenReady().then(async () => {
     const check = await smartBridgeRequest('GET', '/status');
     if (check.ok) return { ok: true, alreadyRunning: true, mode: check.mode };
 
-    const tunnelScript = path.join(WORKSPACE_ROOT, 'bridge-server', 'start-tunnel.js');
+    const bridgeRoot = findLocalBridgeRoot();
+    const tunnelScript = path.join(bridgeRoot, 'bridge-server', 'start-tunnel.js');
     if (!fs.existsSync(tunnelScript)) {
       return { ok: false, error: 'La antena central de Radio Nexo está apagada. Pide al administrador encenderla.' };
     }
-    bridgeChild = spawn(process.execPath, [tunnelScript], {
-      cwd: path.join(WORKSPACE_ROOT, 'bridge-server'),
+    const nodeBin = process.platform === 'win32' ? 'node.exe' : 'node';
+    bridgeChild = spawn(nodeBin, [tunnelScript], {
+      cwd: path.join(bridgeRoot, 'bridge-server'),
       detached: true,
+      windowsHide: true,
       stdio: 'ignore',
     });
     bridgeChild.unref();
