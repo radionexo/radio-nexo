@@ -11,7 +11,7 @@ const PORT = process.env.PORT || process.env.BRIDGE_PORT || 8000;
 const ICECAST_URL = process.env.ICECAST_SOURCE_URL || process.env.ICECAST_URL;
 const STREAM_BITRATE_KBPS = parseInt(process.env.STREAM_BITRATE || '192', 10);
 
-// External Ally Radio Simulcast Config (Icecast 2 / AzuraCast DJ Harbor)
+// External Ally Radio #1 (Radio Exodus — Icecast 2 / AzuraCast)
 const EXTERNAL_RADIO_NAME = process.env.EXTERNAL_RADIO_NAME || 'Radio Exodus';
 const EXTERNAL_ICECAST_HOST = (process.env.EXTERNAL_ICECAST_HOST || '').trim();
 const EXTERNAL_ICECAST_PORT = parseInt(process.env.EXTERNAL_ICECAST_PORT || '8000', 10);
@@ -19,6 +19,15 @@ const EXTERNAL_ICECAST_MOUNT = (process.env.EXTERNAL_ICECAST_MOUNT || '/').trim(
 const EXTERNAL_ICECAST_USER = (process.env.EXTERNAL_ICECAST_USER || 'source').trim();
 const EXTERNAL_ICECAST_PASS = (process.env.EXTERNAL_ICECAST_PASS || '').trim();
 const EXTERNAL_CONFIGURED = Boolean(EXTERNAL_ICECAST_HOST && EXTERNAL_ICECAST_PASS);
+
+// External Ally Radio #2 (Radio Orion — Zeno.fm Icecast 2)
+const EXTERNAL2_RADIO_NAME = process.env.EXTERNAL2_RADIO_NAME || 'Radio Orion';
+const EXTERNAL2_ICECAST_HOST = (process.env.EXTERNAL2_ICECAST_HOST || '').trim();
+const EXTERNAL2_ICECAST_PORT = parseInt(process.env.EXTERNAL2_ICECAST_PORT || '80', 10);
+const EXTERNAL2_ICECAST_MOUNT = (process.env.EXTERNAL2_ICECAST_MOUNT || '/').trim() || '/';
+const EXTERNAL2_ICECAST_USER = (process.env.EXTERNAL2_ICECAST_USER || 'source').trim();
+const EXTERNAL2_ICECAST_PASS = (process.env.EXTERNAL2_ICECAST_PASS || '').trim();
+const EXTERNAL2_CONFIGURED = Boolean(EXTERNAL2_ICECAST_HOST && EXTERNAL2_ICECAST_PASS);
 const UPLOADS_DIR = path.join(__dirname, 'uploads');
 const HLS_DIR = path.join(os.tmpdir(), 'nexo-radio-hls');
 const HLS_PLAYLIST_PATH = path.join(HLS_DIR, 'live.m3u8');
@@ -65,13 +74,55 @@ let upstreamIcecastReq = null;
 let gracePeriodTimer = null;
 const startedAt = Date.now();
 
-// 3-Mode Broadcast Destination: 'nexo' | 'external' | 'both'
-let broadcastTarget = 'nexo';
-let externalSocket = null;
-let externalRelayStatus = 'idle'; // 'idle' | 'connecting' | 'connected' | 'error'
-let externalRelayError = null;
-let externalReconnectTimer = null;
+// Multi-Radio Simulcast Targets (independent toggles: nexo, exodus, orion)
+let activeTargets = { nexo: true, exodus: false, orion: false };
+let broadcastTarget = 'nexo'; // legacy alias ('nexo' | 'external' | 'both')
 let currentExternalSongMeta = 'DJ EN VIVO - Radio Nexo';
+
+function createExternalRelay(key, cfg) {
+  return {
+    key,
+    name: cfg.name,
+    host: cfg.host,
+    port: cfg.port,
+    mount: cfg.mount.startsWith('/') ? cfg.mount : `/${cfg.mount}`,
+    user: cfg.user,
+    pass: cfg.pass,
+    configured: cfg.configured,
+    socket: null,
+    status: 'idle', // 'idle' | 'connecting' | 'connected' | 'error'
+    error: null,
+    reconnectTimer: null,
+  };
+}
+
+const externalRelays = {
+  exodus: createExternalRelay('exodus', {
+    name: EXTERNAL_RADIO_NAME,
+    host: EXTERNAL_ICECAST_HOST,
+    port: EXTERNAL_ICECAST_PORT,
+    mount: EXTERNAL_ICECAST_MOUNT,
+    user: EXTERNAL_ICECAST_USER,
+    pass: EXTERNAL_ICECAST_PASS,
+    configured: EXTERNAL_CONFIGURED,
+  }),
+  orion: createExternalRelay('orion', {
+    name: EXTERNAL2_RADIO_NAME,
+    host: EXTERNAL2_ICECAST_HOST,
+    port: EXTERNAL2_ICECAST_PORT,
+    mount: EXTERNAL2_ICECAST_MOUNT,
+    user: EXTERNAL2_ICECAST_USER,
+    pass: EXTERNAL2_ICECAST_PASS,
+    configured: EXTERNAL2_CONFIGURED,
+  }),
+};
+
+function syncLegacyTargetAlias() {
+  const anyExt = Boolean(activeTargets.exodus || activeTargets.orion);
+  if (activeTargets.nexo && anyExt) broadcastTarget = 'both';
+  else if (!activeTargets.nexo && anyExt) broadcastTarget = 'external';
+  else broadcastTarget = 'nexo';
+}
 
 // Burst-on-connect buffer: ~96 KB (~4 seconds of 192kbps MP3 CBR)
 // Guarantees instant playback (<300ms) and absorbs mobile 4G/5G jitter
@@ -107,11 +158,8 @@ function pushToBurstBuffer(chunk) {
 function broadcastMp3Chunk(chunk) {
   if (!chunk || chunk.length === 0) return;
 
-  const sendToNexo = broadcastTarget === 'nexo' || broadcastTarget === 'both';
-  const sendToExternal = broadcastTarget === 'external' || broadcastTarget === 'both';
-
   // 1. Fan-out to Radio Nexo listeners & ring pre-buffer (only if Nexo target is enabled)
-  if (sendToNexo) {
+  if (activeTargets.nexo) {
     pushToBurstBuffer(chunk);
 
     for (const client of listeners) {
@@ -132,14 +180,17 @@ function broadcastMp3Chunk(chunk) {
     }
   }
 
-  // 2. External Ally Radio (Icecast 2 / AzuraCast) live relay
-  if (sendToExternal && externalSocket && externalRelayStatus === 'connected' && !externalSocket.destroyed) {
-    try {
-      if (externalSocket.writableLength < 512 * 1024) {
-        externalSocket.write(chunk);
+  // 2. External Ally Radios (Radio Exodus & Radio Orion Icecast 2 live relays)
+  for (const key of ['exodus', 'orion']) {
+    const relay = externalRelays[key];
+    if (activeTargets[key] && relay.socket && relay.status === 'connected' && !relay.socket.destroyed) {
+      try {
+        if (relay.socket.writableLength < 512 * 1024) {
+          relay.socket.write(chunk);
+        }
+      } catch (err) {
+        console.warn(`[${relay.name}] Write error:`, err.message);
       }
-    } catch (err) {
-      console.warn(`[${EXTERNAL_RADIO_NAME}] Write error:`, err.message);
     }
   }
 
@@ -153,52 +204,47 @@ function broadcastMp3Chunk(chunk) {
   }
 }
 
-function disconnectExternalIcecast(clearError = true) {
-  if (externalReconnectTimer) {
-    clearTimeout(externalReconnectTimer);
-    externalReconnectTimer = null;
+function disconnectRelay(relay, clearError = true) {
+  if (relay.reconnectTimer) {
+    clearTimeout(relay.reconnectTimer);
+    relay.reconnectTimer = null;
   }
-  if (externalSocket) {
-    const sock = externalSocket;
-    externalSocket = null;
+  if (relay.socket) {
+    const sock = relay.socket;
+    relay.socket = null;
     try {
       sock.end();
       sock.destroy();
     } catch {}
-    console.log(`[${EXTERNAL_RADIO_NAME}] Desconectado limpiamente (su AutoDJ retoma automáticamente).`);
+    console.log(`[${relay.name}] Desconectado limpiamente (su AutoDJ retoma automáticamente).`);
   }
-  externalRelayStatus = 'idle';
-  if (clearError) externalRelayError = null;
+  relay.status = 'idle';
+  if (clearError) relay.error = null;
 }
 
-function connectExternalIcecast() {
-  if (!EXTERNAL_CONFIGURED) {
-    externalRelayStatus = 'error';
-    externalRelayError = 'Faltan credenciales EXTERNAL_ICECAST_* en .env.local';
+function disconnectExternalIcecast(clearError = true) {
+  disconnectRelay(externalRelays.exodus, clearError);
+  disconnectRelay(externalRelays.orion, clearError);
+}
+
+function connectRelay(relay) {
+  if (!relay.configured) {
+    relay.status = 'error';
+    relay.error = `Faltan credenciales de ${relay.name} en .env.local`;
     return;
   }
-  if (!isBroadcasting) return;
-  if (broadcastTarget !== 'external' && broadcastTarget !== 'both') return;
-  if (externalSocket && (externalRelayStatus === 'connecting' || externalRelayStatus === 'connected')) {
-    return;
-  }
+  if (!isBroadcasting || !activeTargets[relay.key]) return;
+  if (relay.socket && (relay.status === 'connecting' || relay.status === 'connected')) return;
 
-  disconnectExternalIcecast(true);
-  externalRelayStatus = 'connecting';
-  externalRelayError = null;
+  disconnectRelay(relay, true);
+  relay.status = 'connecting';
+  relay.error = null;
 
-  const mount = EXTERNAL_ICECAST_MOUNT.startsWith('/')
-    ? EXTERNAL_ICECAST_MOUNT
-    : `/${EXTERNAL_ICECAST_MOUNT}`;
-  const auth = Buffer.from(`${EXTERNAL_ICECAST_USER}:${EXTERNAL_ICECAST_PASS}`).toString('base64');
+  const auth = Buffer.from(`${relay.user}:${relay.pass}`).toString('base64');
+  console.log(`[${relay.name}] Conectando por Icecast 2 a ${relay.host}:${relay.port}${relay.mount} como ${relay.user}...`);
 
-  console.log(`[${EXTERNAL_RADIO_NAME}] Conectando por Icecast 2 a ${EXTERNAL_ICECAST_HOST}:${EXTERNAL_ICECAST_PORT}${mount} como ${EXTERNAL_ICECAST_USER}...`);
-
-  const sock = net.createConnection({
-    host: EXTERNAL_ICECAST_HOST,
-    port: EXTERNAL_ICECAST_PORT,
-  });
-  externalSocket = sock;
+  const sock = net.createConnection({ host: relay.host, port: relay.port });
+  relay.socket = sock;
 
   let handshakeDone = false;
   let responseBuf = '';
@@ -208,15 +254,15 @@ function connectExternalIcecast() {
 
   sock.on('connect', () => {
     const headers = [
-      `SOURCE ${mount} ICE/1.0`,
-      `Host: ${EXTERNAL_ICECAST_HOST}:${EXTERNAL_ICECAST_PORT}`,
+      `SOURCE ${relay.mount} ICE/1.0`,
+      `Host: ${relay.host}:${relay.port}`,
       `Authorization: Basic ${auth}`,
       `Content-Type: audio/mpeg`,
-      `ice-name: RADIO NEXO x ${EXTERNAL_RADIO_NAME}`,
+      `ice-name: RADIO NEXO x ${relay.name}`,
       `ice-genre: Live Mix`,
       `ice-public: 0`,
       `ice-audio-info: ice-samplerate=44100;ice-bitrate=${STREAM_BITRATE_KBPS};ice-channels=2`,
-      `User-Agent: NexoRadioBridge/2.2`,
+      `User-Agent: NexoRadioBridge/2.3`,
       ``,
       ``,
     ].join('\r\n');
@@ -224,7 +270,7 @@ function connectExternalIcecast() {
     try {
       sock.write(headers);
     } catch (err) {
-      console.warn(`[${EXTERNAL_RADIO_NAME}] Error enviando handshake:`, err.message);
+      console.warn(`[${relay.name}] Error enviando handshake:`, err.message);
     }
   });
 
@@ -235,75 +281,62 @@ function connectExternalIcecast() {
       const firstLine = responseBuf.split(/\r?\n/)[0] || '';
       if (firstLine.includes('200')) {
         handshakeDone = true;
-        externalRelayStatus = 'connected';
-        externalRelayError = null;
-        console.log(`[${EXTERNAL_RADIO_NAME}] ✅ ¡CONECTADO AL AIRE! (${firstLine})`);
-        // Push current show/song title immediately upon connecting
+        relay.status = 'connected';
+        relay.error = null;
+        console.log(`[${relay.name}] ✅ ¡CONECTADO AL AIRE! (${firstLine})`);
         if (currentExternalSongMeta) {
-          setTimeout(() => pushExternalIcecastMetadata(currentExternalSongMeta), 600);
+          setTimeout(() => pushRelayMetadata(relay, currentExternalSongMeta), 600);
         }
       } else {
-        externalRelayStatus = 'error';
-        externalRelayError = `Servidor rechazó conexión: ${firstLine.trim() || 'Error auth'}`;
-        console.error(`[${EXTERNAL_RADIO_NAME}] ❌ ${externalRelayError}`);
+        relay.status = 'error';
+        relay.error = `Servidor rechazó conexión: ${firstLine.trim() || 'Error auth'}`;
+        console.error(`[${relay.name}] ❌ ${relay.error}`);
         try { sock.destroy(); } catch {}
       }
     }
   });
 
-  const scheduleExternalReconnect = (reason) => {
-    if (externalSocket === sock) {
-      externalSocket = null;
-    }
-    if (externalRelayStatus !== 'error') {
-      externalRelayStatus = 'idle';
-    }
-    if (isBroadcasting && (broadcastTarget === 'external' || broadcastTarget === 'both')) {
-      console.warn(`[${EXTERNAL_RADIO_NAME}] Desconexión (${reason}). Reintentando en 5s...`);
-      if (externalReconnectTimer) clearTimeout(externalReconnectTimer);
-      externalReconnectTimer = setTimeout(() => {
-        externalReconnectTimer = null;
-        if (isBroadcasting && (broadcastTarget === 'external' || broadcastTarget === 'both')) {
-          connectExternalIcecast();
-        }
+  const scheduleReconnect = (reason) => {
+    if (relay.socket === sock) relay.socket = null;
+    if (relay.status !== 'error') relay.status = 'idle';
+    if (isBroadcasting && activeTargets[relay.key]) {
+      console.warn(`[${relay.name}] Desconexión (${reason}). Reintentando en 5s...`);
+      if (relay.reconnectTimer) clearTimeout(relay.reconnectTimer);
+      relay.reconnectTimer = setTimeout(() => {
+        relay.reconnectTimer = null;
+        if (isBroadcasting && activeTargets[relay.key]) connectRelay(relay);
       }, 5000);
     }
   };
 
   sock.on('error', (err) => {
-    externalRelayStatus = 'error';
-    externalRelayError = err.message;
-    console.warn(`[${EXTERNAL_RADIO_NAME}] Error de socket:`, err.message);
+    relay.status = 'error';
+    relay.error = err.message;
+    console.warn(`[${relay.name}] Error de socket:`, err.message);
   });
 
-  sock.on('close', () => {
-    scheduleExternalReconnect('close');
-  });
+  sock.on('close', () => scheduleReconnect('close'));
 }
 
-function pushExternalIcecastMetadata(songText) {
-  const clean = String(songText || '').trim();
-  if (!clean) return;
-  currentExternalSongMeta = clean;
+function connectExternalIcecast() {
+  if (activeTargets.exodus) connectRelay(externalRelays.exodus);
+  if (activeTargets.orion) connectRelay(externalRelays.orion);
+}
 
-  if (!EXTERNAL_CONFIGURED) return;
-  if (broadcastTarget !== 'external' && broadcastTarget !== 'both') return;
-
-  const mount = EXTERNAL_ICECAST_MOUNT.startsWith('/')
-    ? EXTERNAL_ICECAST_MOUNT
-    : `/${EXTERNAL_ICECAST_MOUNT}`;
-  const auth = Buffer.from(`${EXTERNAL_ICECAST_USER}:${EXTERNAL_ICECAST_PASS}`).toString('base64');
-  const queryPath = `/admin/metadata?mount=${encodeURIComponent(mount)}&mode=updinfo&song=${encodeURIComponent(clean)}`;
+function pushRelayMetadata(relay, clean) {
+  if (!relay.configured || !activeTargets[relay.key]) return;
+  const auth = Buffer.from(`${relay.user}:${relay.pass}`).toString('base64');
+  const queryPath = `/admin/metadata?mount=${encodeURIComponent(relay.mount)}&mode=updinfo&song=${encodeURIComponent(clean)}`;
 
   const req = http.request(
     {
-      hostname: EXTERNAL_ICECAST_HOST,
-      port: EXTERNAL_ICECAST_PORT,
+      hostname: relay.host,
+      port: relay.port,
       path: queryPath,
       method: 'GET',
       headers: {
         Authorization: `Basic ${auth}`,
-        'User-Agent': 'NexoRadioBridge/2.2',
+        'User-Agent': 'NexoRadioBridge/2.3',
       },
       timeout: 5000,
     },
@@ -312,25 +345,42 @@ function pushExternalIcecastMetadata(songText) {
       res.on('data', (c) => (respBody += c));
       res.on('end', () => {
         console.log(
-          `[${EXTERNAL_RADIO_NAME}] 🎵 Metadata actualizada ("${clean}") -> HTTP ${res.statusCode} ${respBody.trim().slice(0, 80)}`
+          `[${relay.name}] 🎵 Metadata actualizada ("${clean}") -> HTTP ${res.statusCode} ${respBody.trim().slice(0, 80)}`
         );
       });
     }
   );
-
   req.on('error', (err) => {
-    console.warn(`[${EXTERNAL_RADIO_NAME}] Error enviando metadata:`, err.message);
+    console.warn(`[${relay.name}] Error enviando metadata:`, err.message);
   });
   req.end();
 }
 
-function applyBroadcastTarget(nextTarget) {
-  if (!['nexo', 'external', 'both'].includes(nextTarget)) return false;
-  broadcastTarget = nextTarget;
-  console.log(`[Broadcast Target] Destino cambiado a: ${broadcastTarget.toUpperCase()}`);
+function pushExternalIcecastMetadata(songText) {
+  const clean = String(songText || '').trim();
+  if (!clean) return;
+  currentExternalSongMeta = clean;
+  pushRelayMetadata(externalRelays.exodus, clean);
+  pushRelayMetadata(externalRelays.orion, clean);
+}
 
-  // If Nexo is turned off (external-only), disconnect Nexo listeners cleanly
-  if (broadcastTarget === 'external') {
+function applyBroadcastTargets(next) {
+  if (!next || typeof next !== 'object') return false;
+  if (typeof next.nexo === 'boolean') activeTargets.nexo = next.nexo;
+  if (typeof next.exodus === 'boolean') activeTargets.exodus = next.exodus;
+  if (typeof next.orion === 'boolean') activeTargets.orion = next.orion;
+
+  // Ensure at least one target remains active
+  if (!activeTargets.nexo && !activeTargets.exodus && !activeTargets.orion) {
+    activeTargets.nexo = true;
+  }
+
+  syncLegacyTargetAlias();
+  console.log(
+    `[Broadcast Targets] Nexo=${activeTargets.nexo ? 'ON' : 'OFF'} | ${EXTERNAL_RADIO_NAME}=${activeTargets.exodus ? 'ON' : 'OFF'} | ${EXTERNAL2_RADIO_NAME}=${activeTargets.orion ? 'ON' : 'OFF'}`
+  );
+
+  if (!activeTargets.nexo) {
     burstChunks.length = 0;
     burstTotalBytes = 0;
     for (const client of listeners) {
@@ -339,13 +389,18 @@ function applyBroadcastTarget(nextTarget) {
     listeners.clear();
   }
 
-  // Hot-toggle External Ally Radio relay
-  if (isBroadcasting && (broadcastTarget === 'external' || broadcastTarget === 'both')) {
-    connectExternalIcecast();
-  } else {
-    disconnectExternalIcecast(true);
+  for (const key of ['exodus', 'orion']) {
+    if (isBroadcasting && activeTargets[key]) connectRelay(externalRelays[key]);
+    else disconnectRelay(externalRelays[key], true);
   }
   return true;
+}
+
+function applyBroadcastTarget(nextTarget) {
+  if (nextTarget === 'nexo') return applyBroadcastTargets({ nexo: true, exodus: false, orion: false });
+  if (nextTarget === 'external') return applyBroadcastTargets({ nexo: false, exodus: true });
+  if (nextTarget === 'both') return applyBroadcastTargets({ nexo: true, exodus: true });
+  return false;
 }
 
 function stopFfmpegTranscoder() {
@@ -728,8 +783,8 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // 4.0 Live Broadcast Target Switcher: POST /broadcast-target { target: 'nexo' | 'external' | 'both' }
-  if (req.method === 'POST' && parsed.pathname === '/broadcast-target') {
+  // 4.0 Live Broadcast Target Switcher: POST /broadcast-target (legacy + multi-radio { targets: { nexo, exodus, orion } })
+  if (req.method === 'POST' && (parsed.pathname === '/broadcast-target' || parsed.pathname === '/broadcast-targets')) {
     let rawBody = '';
     req.on('data', (chunk) => {
       rawBody += chunk.toString('utf8');
@@ -738,16 +793,25 @@ const server = http.createServer((req, res) => {
     req.on('end', () => {
       try {
         const parsedBody = JSON.parse(rawBody || '{}');
-        const ok = applyBroadcastTarget(parsedBody.target);
+        const ok = parsedBody.targets
+          ? applyBroadcastTargets(parsedBody.targets)
+          : parsedBody.nexo !== undefined || parsedBody.exodus !== undefined || parsedBody.orion !== undefined
+          ? applyBroadcastTargets(parsedBody)
+          : applyBroadcastTarget(parsedBody.target);
         res.writeHead(ok ? 200 : 400, { 'Content-Type': 'application/json' });
         res.end(
           JSON.stringify({
             ok,
             broadcastTarget,
+            activeTargets,
             externalRadioName: EXTERNAL_RADIO_NAME,
             externalConfigured: EXTERNAL_CONFIGURED,
-            externalRelayStatus,
-            externalRelayError,
+            externalRelayStatus: externalRelays.exodus.status,
+            externalRelayError: externalRelays.exodus.error,
+            external2RadioName: EXTERNAL2_RADIO_NAME,
+            external2Configured: EXTERNAL2_CONFIGURED,
+            external2RelayStatus: externalRelays.orion.status,
+            external2RelayError: externalRelays.orion.error,
           })
         );
       } catch {
@@ -767,18 +831,23 @@ const server = http.createServer((req, res) => {
     res.end(
       JSON.stringify({
         status: 'online',
-        version: '2.2.0-simulcast-icecast',
+        version: '2.3.0-multi-simulcast',
         isBroadcasting,
         broadcastTarget,
+        activeTargets,
         externalRadioName: EXTERNAL_RADIO_NAME,
         externalConfigured: EXTERNAL_CONFIGURED,
-        externalRelayStatus,
-        externalRelayError,
+        externalRelayStatus: externalRelays.exodus.status,
+        externalRelayError: externalRelays.exodus.error,
+        external2RadioName: EXTERNAL2_RADIO_NAME,
+        external2Configured: EXTERNAL2_CONFIGURED,
+        external2RelayStatus: externalRelays.orion.status,
+        external2RelayError: externalRelays.orion.error,
         sourceType: activeSourceType,
         listenersCount: listeners.size,
         port: PORT,
         format: 'audio/mpeg',
-        hlsReady: fs.existsSync(HLS_PLAYLIST_PATH) && broadcastTarget !== 'external',
+        hlsReady: fs.existsSync(HLS_PLAYLIST_PATH) && activeTargets.nexo,
         hlsUrl: '/hls/live.m3u8',
         bitrate: STREAM_BITRATE_KBPS,
         burstBytes: burstTotalBytes,
@@ -937,11 +1006,9 @@ wss.on('connection', (ws) => {
   broadcasterSocket = ws;
   let transcoderStarted = false;
 
-  // Optional: Connect to external Icecast server if configured & target includes external
+  // Optional: Connect to any enabled external Icecast relays (Radio Exodus / Radio Orion)
   setupIcecastUpstream();
-  if (broadcastTarget === 'external' || broadcastTarget === 'both') {
-    connectExternalIcecast();
-  }
+  connectExternalIcecast();
 
   ws.on('message', (data) => {
     // Ignore small keepalive heartbeat pings (< 8 bytes)

@@ -20,6 +20,7 @@ const PUBLIC_DEFAULTS = {
   SUPABASE_ANON_KEY:
     'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFwaWpmbnVlYWRpaGJjam5iZWlqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTUzODgyMjcsImV4cCI6MjExMDk2NDIyN30.f-e0FbDziepxobyuAHwaYDocZOOlY1KyKmVH22T2i14',
   EXTERNAL_RADIO_NAME: 'Radio Exodus',
+  EXTERNAL2_RADIO_NAME: 'Radio Orion',
   TUNNEL_URL: 'https://antena.radionexo.co',
 };
 
@@ -49,6 +50,7 @@ const envVars = loadEnvFile(ENV_LOCAL_PATH);
 const SUPABASE_URL = envVars.NEXT_PUBLIC_SUPABASE_URL || PUBLIC_DEFAULTS.SUPABASE_URL;
 const SUPABASE_KEY = envVars.NEXT_PUBLIC_SUPABASE_ANON_KEY || PUBLIC_DEFAULTS.SUPABASE_ANON_KEY;
 const EXTERNAL_RADIO_NAME = envVars.EXTERNAL_RADIO_NAME || PUBLIC_DEFAULTS.EXTERNAL_RADIO_NAME;
+const EXTERNAL2_RADIO_NAME = envVars.EXTERNAL2_RADIO_NAME || PUBLIC_DEFAULTS.EXTERNAL2_RADIO_NAME;
 const TUNNEL_URL = (envVars.CLOUDFLARE_TUNNEL_URL || PUBLIC_DEFAULTS.TUNNEL_URL).replace(/\/+$/, '');
 const LIVE_LOCK_ROW_ID = '77777777-7777-4777-8777-777777777777';
 const LOCK_TTL_MS = 180000; // 3 minutes auto-expiry safety
@@ -540,6 +542,7 @@ app.whenReady().then(async () => {
     defaultMusicDir: DEFAULT_MUSIC_DIR,
     mediaServerPort,
     externalRadioName: EXTERNAL_RADIO_NAME,
+    external2RadioName: EXTERNAL2_RADIO_NAME,
     tunnelUrl: TUNNEL_URL,
   }));
 
@@ -581,6 +584,36 @@ app.whenReady().then(async () => {
   ipcMain.handle('bridge:setTarget', (_evt, target) =>
     smartBridgeRequest('POST', '/broadcast-target', { target })
   );
+
+  ipcMain.handle('bridge:setTargets', (_evt, targets) =>
+    smartBridgeRequest('POST', '/broadcast-targets', { targets })
+  );
+
+  ipcMain.handle('chat:list', async () => {
+    const res = await supabaseRequest(
+      'GET',
+      '/rest/v1/chat_messages?select=id,user_name,message,is_dj,created_at&order=created_at.desc&limit=45'
+    );
+    if (!res.ok || !Array.isArray(res.data)) return { ok: false, messages: [] };
+    return { ok: true, messages: res.data.reverse() };
+  });
+
+  ipcMain.handle('chat:send', async (_evt, { userName, message }) => {
+    const cleanMsg = String(message || '').trim().slice(0, 300);
+    if (!cleanMsg) return { ok: false };
+    const cleanName = String(userName || '🎧 DJ NEXO').trim().slice(0, 40);
+    const res = await supabaseRequest(
+      'POST',
+      '/rest/v1/chat_messages',
+      {
+        user_name: cleanName,
+        message: cleanMsg,
+        is_dj: true,
+      },
+      { Prefer: 'return=representation' }
+    );
+    return { ok: res.ok, data: res.data };
+  });
 
   ipcMain.handle('bridge:start', async () => {
     const check = await smartBridgeRequest('GET', '/status');

@@ -193,10 +193,15 @@ export default function StudioDashboardPage() {
     bitrate: number;
     hlsReady: boolean;
     broadcastTarget: 'nexo' | 'external' | 'both';
+    activeTargets: { nexo: boolean; exodus: boolean; orion: boolean };
     externalRadioName: string;
     externalConfigured: boolean;
     externalRelayStatus: 'idle' | 'connecting' | 'connected' | 'error';
     externalRelayError: string | null;
+    external2RadioName: string;
+    external2Configured: boolean;
+    external2RelayStatus: 'idle' | 'connecting' | 'connected' | 'error';
+    external2RelayError: string | null;
     bridgeUrl: string;
   }>({
     online: false,
@@ -205,10 +210,15 @@ export default function StudioDashboardPage() {
     bitrate: 128,
     hlsReady: false,
     broadcastTarget: 'nexo',
+    activeTargets: { nexo: true, exodus: false, orion: false },
     externalRadioName: 'Radio Exodus',
     externalConfigured: false,
     externalRelayStatus: 'idle',
     externalRelayError: null,
+    external2RadioName: 'Radio Orion',
+    external2Configured: false,
+    external2RelayStatus: 'idle',
+    external2RelayError: null,
     bridgeUrl: '',
   });
   const [isSwitchingTarget, setIsSwitchingTarget] = useState(false);
@@ -306,10 +316,19 @@ export default function StudioDashboardPage() {
               data.broadcastTarget === 'external' || data.broadcastTarget === 'both'
                 ? data.broadcastTarget
                 : 'nexo',
+            activeTargets: data.activeTargets || {
+              nexo: data.broadcastTarget !== 'external',
+              exodus: data.broadcastTarget === 'external' || data.broadcastTarget === 'both',
+              orion: false,
+            },
             externalRadioName: String(data.externalRadioName || 'Radio Exodus'),
             externalConfigured: Boolean(data.externalConfigured),
             externalRelayStatus: data.externalRelayStatus || 'idle',
             externalRelayError: data.externalRelayError || null,
+            external2RadioName: String(data.external2RadioName || 'Radio Orion'),
+            external2Configured: Boolean(data.external2Configured),
+            external2RelayStatus: data.external2RelayStatus || 'idle',
+            external2RelayError: data.external2RelayError || null,
             bridgeUrl: bridgeBase,
           });
         }
@@ -448,7 +467,7 @@ export default function StudioDashboardPage() {
     setTimeout(() => setTitleSavedToast(false), 2500);
   };
 
-  const handleChangeBroadcastTarget = async (target: 'nexo' | 'external' | 'both') => {
+  const handleToggleRadioTarget = async (radioKey: 'nexo' | 'exodus' | 'orion') => {
     const rawUrl = radioStore.getStationState()?.current_song_url || '';
     const bridgeBase =
       rawUrl.startsWith('https://') && !rawUrl.endsWith('.mp3') && !rawUrl.includes('/songs/')
@@ -456,20 +475,32 @@ export default function StudioDashboardPage() {
         : '';
     if (!bridgeBase) return;
 
+    const nextTargets = {
+      ...bridgeStatus.activeTargets,
+      [radioKey]: !bridgeStatus.activeTargets[radioKey],
+    };
+    // Keep at least one radio enabled
+    if (!nextTargets.nexo && !nextTargets.exodus && !nextTargets.orion) {
+      return;
+    }
+
     setIsSwitchingTarget(true);
     try {
-      const res = await fetch(`${bridgeBase}/broadcast-target`, {
+      const res = await fetch(`${bridgeBase}/broadcast-targets`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ target }),
+        body: JSON.stringify({ targets: nextTargets }),
       });
       if (res.ok) {
         const data = await res.json();
         setBridgeStatus((prev) => ({
           ...prev,
-          broadcastTarget: data.broadcastTarget || target,
+          broadcastTarget: data.broadcastTarget || prev.broadcastTarget,
+          activeTargets: data.activeTargets || nextTargets,
           externalRelayStatus: data.externalRelayStatus || prev.externalRelayStatus,
           externalRelayError: data.externalRelayError || null,
+          external2RelayStatus: data.external2RelayStatus || prev.external2RelayStatus,
+          external2RelayError: data.external2RelayError || null,
         }));
       }
     } catch (err) {
@@ -708,107 +739,96 @@ export default function StudioDashboardPage() {
             </div>
           </div>
 
-          {/* 3-MODE BROADCAST DESTINATION / SIMULCAST SWITCHER */}
+          {/* MULTI-RADIO SIMULCAST SWITCHER (INDEPENDENT TOGGLES: NEXO + EXODUS + ORION) */}
           <div className="rounded-2xl glass-panel p-4 border border-white/5 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Signal className="w-4 h-4 text-[#e5b45f]" />
                 <span className="text-[11px] font-bold uppercase tracking-wider text-white">
-                  Destino de Transmisión (Simulcast)
+                  Destinos de Transmisión (Multi-Simulcast)
                 </span>
               </div>
-
-              {bridgeStatus.externalConfigured ? (
-                <span
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
-                    bridgeStatus.externalRelayStatus === 'connected'
-                      ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                      : bridgeStatus.externalRelayStatus === 'connecting'
-                      ? 'bg-amber-500/15 border-amber-500/40 text-amber-300 animate-pulse'
-                      : bridgeStatus.externalRelayStatus === 'error'
-                      ? 'bg-rose-500/15 border-rose-500/40 text-rose-300'
-                      : 'bg-white/5 border-white/10 text-gray-400'
-                  }`}
-                >
-                  <span
-                    className={`w-1.5 h-1.5 rounded-full ${
-                      bridgeStatus.externalRelayStatus === 'connected'
-                        ? 'bg-emerald-400 animate-ping'
-                        : bridgeStatus.externalRelayStatus === 'connecting'
-                        ? 'bg-amber-400'
-                        : bridgeStatus.externalRelayStatus === 'error'
-                        ? 'bg-rose-400'
-                        : 'bg-gray-500'
-                    }`}
-                  />
-                  {bridgeStatus.externalRelayStatus === 'connected'
-                    ? `${bridgeStatus.externalRadioName} · EN VIVO`
-                    : bridgeStatus.externalRelayStatus === 'connecting'
-                    ? `Conectando a ${bridgeStatus.externalRadioName}...`
-                    : bridgeStatus.externalRelayStatus === 'error'
-                    ? `Error ${bridgeStatus.externalRadioName}`
-                    : `${bridgeStatus.externalRadioName} en espera`}
-                </span>
-              ) : (
-                <span className="text-[10px] text-gray-500">
-                  Reinicia iniciar-radio.bat para activar {bridgeStatus.externalRadioName}
-                </span>
-              )}
+              <span className="text-[10px] text-gray-400">
+                Activa 1, 2 o las 3 radios a la vez
+              </span>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {/* Radio Nexo */}
               <button
                 type="button"
                 disabled={isSwitchingTarget || !bridgeStatus.online}
-                onClick={() => handleChangeBroadcastTarget('nexo')}
-                className={`px-3 py-2 rounded-xl border text-xs font-bold transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer disabled:opacity-40 ${
-                  bridgeStatus.broadcastTarget === 'nexo'
+                onClick={() => handleToggleRadioTarget('nexo')}
+                className={`px-3 py-2.5 rounded-xl border text-xs font-bold transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer disabled:opacity-40 ${
+                  bridgeStatus.activeTargets.nexo
                     ? 'bg-[#e5b45f] text-black border-[#f3c87a] shadow-lg shadow-[#e5b45f]/25'
                     : 'bg-white/5 hover:bg-white/10 text-gray-300 border-white/10'
                 }`}
               >
-                <span>🎙️ Solo Radio Nexo</span>
-                <span className={`text-[10px] font-medium ${bridgeStatus.broadcastTarget === 'nexo' ? 'text-black/75' : 'text-gray-500'}`}>
-                  Únicamente radionexo.co
+                <span>🎙️ Radio Nexo</span>
+                <span className={`text-[10px] font-semibold ${bridgeStatus.activeTargets.nexo ? 'text-black/80' : 'text-gray-500'}`}>
+                  {bridgeStatus.activeTargets.nexo ? '● ACTIVA · radionexo.co' : 'Apagada'}
                 </span>
               </button>
 
+              {/* Radio Exodus */}
               <button
                 type="button"
                 disabled={isSwitchingTarget || !bridgeStatus.online || !bridgeStatus.externalConfigured}
-                onClick={() => handleChangeBroadcastTarget('external')}
-                className={`px-3 py-2 rounded-xl border text-xs font-bold transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer disabled:opacity-40 ${
-                  bridgeStatus.broadcastTarget === 'external'
+                onClick={() => handleToggleRadioTarget('exodus')}
+                className={`px-3 py-2.5 rounded-xl border text-xs font-bold transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer disabled:opacity-40 ${
+                  bridgeStatus.activeTargets.exodus
                     ? 'bg-sky-500 text-white border-sky-400 shadow-lg shadow-sky-500/25'
                     : 'bg-white/5 hover:bg-white/10 text-gray-300 border-white/10'
                 }`}
               >
-                <span>📡 Solo {bridgeStatus.externalRadioName}</span>
-                <span className={`text-[10px] font-medium ${bridgeStatus.broadcastTarget === 'external' ? 'text-white/80' : 'text-gray-500'}`}>
-                  Toma señal en su web
+                <span>📡 {bridgeStatus.externalRadioName}</span>
+                <span className={`text-[10px] font-semibold ${bridgeStatus.activeTargets.exodus ? 'text-white/90' : 'text-gray-500'}`}>
+                  {!bridgeStatus.externalConfigured
+                    ? 'Reinicia iniciar-radio.bat'
+                    : bridgeStatus.externalRelayStatus === 'connected'
+                    ? '● EN VIVO'
+                    : bridgeStatus.externalRelayStatus === 'connecting'
+                    ? 'Conectando...'
+                    : bridgeStatus.externalRelayStatus === 'error'
+                    ? 'Error conexión'
+                    : bridgeStatus.activeTargets.exodus
+                    ? '● ACTIVA (en espera)'
+                    : 'Apagada'}
                 </span>
               </button>
 
+              {/* Radio Orion */}
               <button
                 type="button"
-                disabled={isSwitchingTarget || !bridgeStatus.online || !bridgeStatus.externalConfigured}
-                onClick={() => handleChangeBroadcastTarget('both')}
-                className={`px-3 py-2 rounded-xl border text-xs font-bold transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer disabled:opacity-40 ${
-                  bridgeStatus.broadcastTarget === 'both'
-                    ? 'bg-gradient-to-r from-rose-500 via-[#e5b45f] to-amber-400 text-black border-[#f3c87a] shadow-lg shadow-rose-500/25'
+                disabled={isSwitchingTarget || !bridgeStatus.online || !bridgeStatus.external2Configured}
+                onClick={() => handleToggleRadioTarget('orion')}
+                className={`px-3 py-2.5 rounded-xl border text-xs font-bold transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer disabled:opacity-40 ${
+                  bridgeStatus.activeTargets.orion
+                    ? 'bg-violet-500 text-white border-violet-400 shadow-lg shadow-violet-500/25'
                     : 'bg-white/5 hover:bg-white/10 text-gray-300 border-white/10'
                 }`}
               >
-                <span>🔥 Ambas a la vez</span>
-                <span className={`text-[10px] font-medium ${bridgeStatus.broadcastTarget === 'both' ? 'text-black/75' : 'text-gray-500'}`}>
-                  Radio Nexo + {bridgeStatus.externalRadioName}
+                <span>🌌 {bridgeStatus.external2RadioName}</span>
+                <span className={`text-[10px] font-semibold ${bridgeStatus.activeTargets.orion ? 'text-white/90' : 'text-gray-500'}`}>
+                  {!bridgeStatus.external2Configured
+                    ? 'Reinicia iniciar-radio.bat'
+                    : bridgeStatus.external2RelayStatus === 'connected'
+                    ? '● EN VIVO'
+                    : bridgeStatus.external2RelayStatus === 'connecting'
+                    ? 'Conectando...'
+                    : bridgeStatus.external2RelayStatus === 'error'
+                    ? 'Error conexión'
+                    : bridgeStatus.activeTargets.orion
+                    ? '● ACTIVA (en espera)'
+                    : 'Apagada'}
                 </span>
               </button>
             </div>
 
-            {bridgeStatus.externalRelayError && (
+            {(bridgeStatus.externalRelayError || bridgeStatus.external2RelayError) && (
               <p className="text-[11px] text-rose-300 bg-rose-500/10 border border-rose-500/30 rounded-xl px-3 py-1.5">
-                {bridgeStatus.externalRelayError}
+                {bridgeStatus.externalRelayError || bridgeStatus.external2RelayError}
               </p>
             )}
           </div>

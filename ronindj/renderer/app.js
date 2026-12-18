@@ -933,35 +933,45 @@
     document.getElementById('pill-nowplaying').textContent = `🎵 ${track.title} — ${track.artist}`;
   });
 
-  document.getElementById('sim-ext-btn').textContent = `📡 Solo ${config.externalRadioName}`;
+  document.getElementById('sim-ext-btn').textContent = `📡 ${config.externalRadioName || 'Exodus'}`;
+  const simExt2Btn = document.getElementById('sim-ext2-btn');
+  if (simExt2Btn) simExt2Btn.textContent = `🌌 ${config.external2RadioName || 'Radio Orion'}`;
 
-  const simBtns = document.querySelectorAll('.sim-btn');
-  function updateSimButtons(target) {
+  let activeRadioTargets = { nexo: true, exodus: false, orion: false };
+  const simBtns = document.querySelectorAll('.sim-btn[data-radio]');
+
+  function updateSimButtons(targets) {
+    if (targets) activeRadioTargets = { ...activeRadioTargets, ...targets };
     simBtns.forEach((b) => {
-      b.classList.remove('active', 'active-ext', 'active-both');
-      if (b.dataset.target === target) {
-        if (target === 'external') b.classList.add('active-ext');
-        else if (target === 'both') b.classList.add('active-both');
+      const r = b.dataset.radio;
+      b.classList.remove('active', 'active-ext', 'active-orion', 'active-both');
+      if (activeRadioTargets[r]) {
+        if (r === 'exodus') b.classList.add('active-ext');
+        else if (r === 'orion') b.classList.add('active-orion');
         else b.classList.add('active');
       }
     });
   }
+  updateSimButtons(activeRadioTargets);
 
   simBtns.forEach((btn) => {
     btn.addEventListener('click', async () => {
-      const target = btn.dataset.target;
-      const res = await api.setBroadcastTarget(target);
+      const key = btn.dataset.radio;
+      const next = { ...activeRadioTargets, [key]: !activeRadioTargets[key] };
+      if (!next.nexo && !next.exodus && !next.orion) {
+        showToast('Debe quedar al menos 1 radio activa');
+        return;
+      }
+      const res = await api.setBroadcastTargets(next);
       if (res.ok) {
-        updateSimButtons(target);
-        showToast(
-          target === 'nexo'
-            ? 'Destino: Solo Radio Nexo'
-            : target === 'external'
-            ? `Destino: Solo ${config.externalRadioName}`
-            : `Destino: Radio Nexo + ${config.externalRadioName}`
-        );
+        updateSimButtons(res.data?.activeTargets || next);
+        const onList = [];
+        if (activeRadioTargets.nexo) onList.push('Radio Nexo');
+        if (activeRadioTargets.exodus) onList.push(config.externalRadioName || 'Radio Exodus');
+        if (activeRadioTargets.orion) onList.push(config.external2RadioName || 'Radio Orion');
+        showToast(`📡 Transmitiendo en: ${onList.join(' + ')}`);
       } else {
-        showToast('Enciende la antena primero para cambiar destino');
+        showToast('Enciende la antena primero para cambiar radios');
       }
     });
   });
@@ -974,7 +984,14 @@
       pill.classList.remove('offline');
       pill.classList.add('online');
       txt.textContent = `Antena Online (${res.data.bitrate || 128}k)`;
-      if (res.data.broadcastTarget) updateSimButtons(res.data.broadcastTarget);
+      if (res.data.activeTargets) {
+        updateSimButtons(res.data.activeTargets);
+      } else if (res.data.broadcastTarget) {
+        updateSimButtons({
+          nexo: res.data.broadcastTarget !== 'external',
+          exodus: res.data.broadcastTarget === 'external' || res.data.broadcastTarget === 'both',
+        });
+      }
     } else {
       pill.classList.remove('online');
       pill.classList.add('offline');
@@ -983,6 +1000,97 @@
   }
   pollBridge();
   setInterval(pollBridge, 4000);
+
+  // =========================================================================
+  // 5B. LIVE RADIO NEXO CHAT INSIDE DJ NEXO (RIGHT PANEL TAB)
+  // =========================================================================
+  const tabAutoDj = document.getElementById('tab-autodj');
+  const tabChat = document.getElementById('tab-chat');
+  const viewAutoDj = document.getElementById('view-autodj');
+  const viewChat = document.getElementById('view-chat');
+  const chatMessagesEl = document.getElementById('chat-messages');
+  const chatUnreadBadge = document.getElementById('chat-unread-badge');
+  const chatForm = document.getElementById('chat-form');
+  const chatInput = document.getElementById('chat-input');
+
+  let activeRightTab = 'autodj';
+  let lastSeenChatId = null;
+  let unreadChatCount = 0;
+
+  function switchRightTab(tab) {
+    activeRightTab = tab;
+    tabAutoDj.classList.toggle('active', tab === 'autodj');
+    tabChat.classList.toggle('active', tab === 'chat');
+    viewAutoDj.classList.toggle('hidden', tab !== 'autodj');
+    viewChat.classList.toggle('hidden', tab !== 'chat');
+    if (tab === 'chat') {
+      unreadChatCount = 0;
+      chatUnreadBadge.classList.add('hidden');
+      chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
+    }
+  }
+
+  tabAutoDj.addEventListener('click', () => switchRightTab('autodj'));
+  tabChat.addEventListener('click', () => switchRightTab('chat'));
+
+  async function pollLiveChat() {
+    const res = await api.getChatMessages();
+    if (!res.ok || !Array.isArray(res.messages)) return;
+    const msgs = res.messages;
+    const newestId = msgs.length ? msgs[msgs.length - 1].id : null;
+
+    if (newestId && lastSeenChatId && newestId !== lastSeenChatId && activeRightTab !== 'chat') {
+      const lastIdx = msgs.findIndex((m) => m.id === lastSeenChatId);
+      const added = lastIdx >= 0 ? msgs.length - 1 - lastIdx : 1;
+      unreadChatCount += Math.max(1, added);
+      chatUnreadBadge.textContent = String(unreadChatCount);
+      chatUnreadBadge.classList.remove('hidden');
+    }
+    if (newestId) lastSeenChatId = newestId;
+
+    const wasAtBottom =
+      chatMessagesEl.scrollHeight - chatMessagesEl.scrollTop - chatMessagesEl.clientHeight < 60;
+
+    if (!msgs.length) {
+      chatMessagesEl.innerHTML = `<div style="padding:18px 10px;text-align:center;font-size:11px;color:var(--muted);">Aún no hay mensajes en el chat en vivo.</div>`;
+    } else {
+      chatMessagesEl.innerHTML = msgs
+        .map((m) => {
+          const time = m.created_at
+            ? new Date(m.created_at).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' })
+            : '';
+          return `
+          <div class="chat-msg ${m.is_dj ? 'dj' : ''}">
+            <div class="chat-author">
+              <span>${escapeHtml(m.user_name || 'Oyente')}</span>
+              <span class="chat-time">${time}</span>
+            </div>
+            <div>${escapeHtml(m.message || '')}</div>
+          </div>`;
+        })
+        .join('');
+      if (wasAtBottom || activeRightTab === 'chat') {
+        chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
+      }
+    }
+  }
+
+  chatForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const txt = chatInput.value.trim();
+    if (!txt) return;
+    chatInput.value = '';
+    const djLabel = currentDj?.name ? `🎧 ${currentDj.name}` : '🎧 DJ NEXO';
+    const res = await api.sendChatMessage(djLabel, txt);
+    if (res.ok) {
+      await pollLiveChat();
+    } else {
+      showToast('No se pudo enviar el mensaje al chat');
+    }
+  });
+
+  pollLiveChat();
+  setInterval(pollLiveChat, 5000);
 
   // =========================================================================
   // 6. AUDIO DEVICES, HEADPHONES CUE & MIDI SETTINGS MODAL

@@ -8,6 +8,9 @@ contextBridge.exposeInMainWorld('roninAPI', {
   getBridgeStatus: () => ipcRenderer.invoke('bridge:status'),
   getBroadcastWsUrl: () => ipcRenderer.invoke('bridge:wsUrl'),
   setBroadcastTarget: (target) => ipcRenderer.invoke('bridge:setTarget', target),
+  setBroadcastTargets: (targets) => ipcRenderer.invoke('bridge:setTargets', targets),
+  getChatMessages: () => ipcRenderer.invoke('chat:list'),
+  sendChatMessage: (userName, message) => ipcRenderer.invoke('chat:send', { userName, message }),
   startBridge: () => ipcRenderer.invoke('bridge:start'),
   updateNowPlaying: (title, artist) =>
     ipcRenderer.invoke('radio:updateNowPlaying', { title, artist }),

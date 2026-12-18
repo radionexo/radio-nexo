@@ -23,10 +23,10 @@
         <span id="onair-label">TRANSMITIR EN VIVO</span>
       </button>
 
-      <div class="simulcast-group" title="Destino de transmisión en vivo">
-        <button class="sim-btn active" data-target="nexo">🎙️ Solo Nexo</button>
-        <button class="sim-btn" data-target="external" id="sim-ext-btn">📡 Solo Exodus</button>
-        <button class="sim-btn" data-target="both">🔥 Ambas</button>
+      <div class="simulcast-group" title="Activa 1, 2 o las 3 radios a la vez">
+        <button class="sim-btn active" data-radio="nexo">🎙️ Nexo</button>
+        <button class="sim-btn" data-radio="exodus" id="sim-ext-btn">📡 Exodus</button>
+        <button class="sim-btn" data-radio="orion" id="sim-ext2-btn">🌌 Orion</button>
       </div>
 
       <div id="pill-antenna" class="pill offline" title="Estado de la antena local (puerto 8000)">
@@ -251,34 +251,54 @@
 
     <div class="panel-resizer" id="resizer-right" title="Arrastra para ajustar ancho · Doble clic para restablecer"></div>
 
-    <!-- Auto-DJ Queue -->
-    <div class="lib-panel" id="panel-autodj" style="width:290px;flex-shrink:0;">
-      <div class="lib-head">
-        <span>🤖 Auto-DJ / Cola</span>
+    <!-- Auto-DJ Queue & Live Radio Nexo Chat (2-Tab Right Panel) -->
+    <div class="lib-panel" id="panel-autodj" style="width:300px;flex-shrink:0;">
+      <div class="lib-head" style="padding:5px 7px;">
+        <div class="right-tabs">
+          <button id="tab-autodj" class="rtab active" type="button">🤖 Auto-DJ</button>
+          <button id="tab-chat" class="rtab" type="button">
+            💬 Chat <span id="chat-unread-badge" class="chat-badge hidden">0</span>
+          </button>
+        </div>
         <button id="btn-autodj" class="load-btn">OFF</button>
       </div>
-      <div class="autodj-controls">
-        <span style="font-size:10px;color:var(--muted);">Fade:</span>
-        <select id="autodj-sec" style="background:#090a0d;color:#fff;border:1px solid var(--border);border-radius:6px;padding:3px 5px;font-size:11px;">
-          <option value="4">4s</option>
-          <option value="8" selected>8s</option>
-          <option value="12">12s</option>
-        </select>
-        <button id="btn-shuffle-queue" class="load-btn" title="Mezclar orden de la cola">🔀</button>
-        <button id="btn-clear-queue" class="load-btn" title="Vaciar cola">🗑</button>
-        <button id="btn-mix-now" class="load-btn q" style="margin-left:auto;">Mezclar ⏭</button>
-      </div>
-      <div class="queue-list" id="queue-list"></div>
-      <!-- Smart DJ Suggestions + Live Anti-Dead-Air Guard -->
-      <div class="suggestions-box">
-        <div class="suggestions-head">
-          <span>💡 Sugerencias</span>
-          <div style="display:flex;gap:4px;align-items:center;">
-            <button id="btn-never-silence" class="load-btn" style="background:rgba(16,185,129,0.2);color:#34d399;border-color:rgba(16,185,129,0.4);" title="En vivo nunca queda en silencio: mezcla automáticamente una sugerencia si termina la canción">🛡️ Anti-Silencio</button>
-            <button id="btn-refresh-sugg" class="load-btn" title="Nuevas sugerencias">↻</button>
-          </div>
+
+      <!-- TAB 1: AUTO-DJ QUEUE + SUGGESTIONS -->
+      <div id="view-autodj" class="right-tab-view">
+        <div class="autodj-controls">
+          <span style="font-size:10px;color:var(--muted);">Fade:</span>
+          <select id="autodj-sec" style="background:#090a0d;color:#fff;border:1px solid var(--border);border-radius:6px;padding:3px 5px;font-size:11px;">
+            <option value="4">4s</option>
+            <option value="8" selected>8s</option>
+            <option value="12">12s</option>
+          </select>
+          <button id="btn-shuffle-queue" class="load-btn" title="Mezclar orden de la cola">🔀</button>
+          <button id="btn-clear-queue" class="load-btn" title="Vaciar cola">🗑</button>
+          <button id="btn-mix-now" class="load-btn q" style="margin-left:auto;">Mezclar ⏭</button>
         </div>
-        <div class="suggestions-list" id="suggestions-list"></div>
+        <div class="queue-list" id="queue-list"></div>
+        <!-- Smart DJ Suggestions + Live Anti-Dead-Air Guard -->
+        <div class="suggestions-box">
+          <div class="suggestions-head">
+            <span>💡 Sugerencias</span>
+            <div style="display:flex;gap:4px;align-items:center;">
+              <button id="btn-never-silence" class="load-btn" style="background:rgba(16,185,129,0.2);color:#34d399;border-color:rgba(16,185,129,0.4);" title="En vivo nunca queda en silencio: mezcla automáticamente una sugerencia si termina la canción">🛡️ Anti-Silencio</button>
+              <button id="btn-refresh-sugg" class="load-btn" title="Nuevas sugerencias">↻</button>
+            </div>
+          </div>
+          <div class="suggestions-list" id="suggestions-list"></div>
+        </div>
+      </div>
+
+      <!-- TAB 2: LIVE RADIO NEXO CHAT -->
+      <div id="view-chat" class="right-tab-view hidden">
+        <div class="chat-messages" id="chat-messages">
+          <div style="padding:18px 10px;text-align:center;font-size:11px;color:var(--muted);">Cargando chat de radionexo.co...</div>
+        </div>
+        <form id="chat-form" class="chat-input-bar">
+          <input type="text" id="chat-input" class="search-input" placeholder="Responder en vivo como DJ..." maxlength="260" autocomplete="off" />
+          <button type="submit" class="load-btn q" style="padding:6px 10px;">Enviar</button>
+        </form>
       </div>
     </div>
   </section>
