@@ -90,6 +90,7 @@ const bridgeProc = spawn(process.execPath, [path.join(__dirname, 'index.js')], {
     STREAM_BITRATE: process.env.STREAM_BITRATE || '128',
   },
   stdio: 'inherit',
+  windowsHide: true,
 });
 
 bridgeProc.on('exit', (code) => {
@@ -127,7 +128,7 @@ function launchCloudflareTunnel() {
       cfArgs.push('run', CLOUDFLARE_TUNNEL_NAME);
     }
 
-    tunnelProc = spawn(CLOUDFLARED_BIN, cfArgs, { stdio: ['ignore', 'pipe', 'pipe'] });
+    tunnelProc = spawn(CLOUDFLARED_BIN, cfArgs, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
 
     let syncedPermanent = false;
     let lastErrorLines = [];
@@ -171,7 +172,7 @@ function launchCloudflareTunnel() {
     cfArgs.push('--protocol', 'http2');
   }
 
-  tunnelProc = spawn(CLOUDFLARED_BIN, cfArgs, { stdio: ['ignore', 'pipe', 'pipe'] });
+  tunnelProc = spawn(CLOUDFLARED_BIN, cfArgs, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
 
   let syncedUrl = null;
   let lastErrorLines = [];

@@ -490,6 +490,7 @@ function startFfmpegTranscoder(inputFormat, hlsOnly = false) {
 
   const proc = spawn(FFMPEG_BIN, args, {
     stdio: ['pipe', hlsOnly ? 'ignore' : 'pipe', 'pipe'],
+    windowsHide: true,
   });
 
   ffmpegProc = proc;
