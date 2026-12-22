@@ -225,9 +225,15 @@
 
   <!-- MUSIC LIBRARY + AUTO-DJ QUEUE (RESIZABLE SPLIT PANELS) -->
   <section class="library-section" id="library-section">
-    <!-- Folders -->
-    <div class="lib-panel" id="panel-genres" style="width:210px;flex-shrink:0;">
+    <!-- Folders & Custom Playlists -->
+    <div class="lib-panel" id="panel-genres" style="width:215px;flex-shrink:0;">
       <div class="lib-head">
+        <span>🎶 Mis Listas</span>
+        <button id="btn-new-playlist" class="load-btn q" title="Crear nueva lista de reproducción">+ Nueva</button>
+      </div>
+      <div class="playlist-list" id="playlist-list"></div>
+
+      <div class="lib-head" style="border-top:1px solid var(--border);">
         <span>📁 Géneros</span>
         <div style="display:flex;gap:4px;">
           <button id="btn-pick-folder" class="load-btn" title="Cambiar carpeta de música">Abrir</button>
@@ -273,6 +279,7 @@
             <option value="12">12s</option>
           </select>
           <button id="btn-shuffle-queue" class="load-btn" title="Mezclar orden de la cola">🔀</button>
+          <button id="btn-save-queue-playlist" class="load-btn" title="Guardar cola actual como Lista de Reproducción">💾</button>
           <button id="btn-clear-queue" class="load-btn" title="Vaciar cola">🗑</button>
           <button id="btn-mix-now" class="load-btn q" style="margin-left:auto;">Mezclar ⏭</button>
         </div>
@@ -436,6 +443,30 @@
       </p>
     </form>
   </div>
+
+  <!-- CREATE / RENAME PLAYLIST MODAL -->
+  <div class="modal-backdrop" id="playlist-modal">
+    <form class="modal-card" id="playlist-modal-form" style="width:380px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <h3 id="playlist-modal-title" style="color:var(--gold);font-size:15px;">🎶 Nueva Lista de Reproducción</h3>
+        <button id="btn-close-playlist-modal" type="button" class="btn-icon">✕</button>
+      </div>
+      <div class="modal-field">
+        <label>Nombre de la lista</label>
+        <input type="text" id="playlist-name-input" class="login-input" style="padding:8px 10px;font-size:13px;" placeholder="Ej: Viernes de Rumba, Clásicos 90s..." maxlength="40" required />
+      </div>
+      <div id="playlist-modal-hint" style="font-size:11px;color:var(--muted);">
+        Arrastra canciones desde la biblioteca sobre cualquier lista o usa el botón <strong>+📋</strong> en cada canción.
+      </div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:4px;">
+        <button id="btn-cancel-playlist" type="button" class="btn-icon">Cancelar</button>
+        <button id="btn-save-playlist" type="submit" class="btn-onair" style="padding:7px 16px;">Guardar Lista</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- QUICK ADD-TO-PLAYLIST FLOATING POPOVER -->
+  <div id="playlist-popover" class="playlist-popover hidden"></div>
 
   <div class="toast" id="toast"></div>
 

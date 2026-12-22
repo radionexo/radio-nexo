@@ -10,6 +10,12 @@
   let allTracks = [];
   let folders = [];
   let selectedFolder = 'TODAS';
+  let selectedPlaylistId = null;
+  let customPlaylists = [];
+  try {
+    const savedPl = JSON.parse(localStorage.getItem('ronindj_playlists_v1') || '[]');
+    if (Array.isArray(savedPl)) customPlaylists = savedPl;
+  } catch {}
   let searchQuery = '';
   let selectedMicId = localStorage.getItem('ronindj_mic_id') || '';
   let selectedCueOutId = localStorage.getItem('ronindj_cue_out_id') || '';
@@ -122,13 +128,302 @@
   }
 
   // =========================================================================
-  // 1. LIBRARY LOADING & RENDERING
+  // 1. LIBRARY & CUSTOM PLAYLISTS LOADING & RENDERING
   // =========================================================================
+  function savePlaylists() {
+    try {
+      localStorage.setItem('ronindj_playlists_v1', JSON.stringify(customPlaylists));
+    } catch {}
+  }
+
+  function getActivePlaylist() {
+    if (!selectedPlaylistId) return null;
+    return customPlaylists.find((p) => p.id === selectedPlaylistId) || null;
+  }
+
+  function addTrackToPlaylist(playlistId, track) {
+    const pl = customPlaylists.find((p) => p.id === playlistId);
+    if (!pl || !track?.filePath) return false;
+    if (pl.trackPaths.includes(track.filePath)) {
+      showToast(`Ya estaba en "${pl.name}": ${track.title}`);
+      return false;
+    }
+    pl.trackPaths.push(track.filePath);
+    savePlaylists();
+    renderPlaylists();
+    if (selectedPlaylistId === playlistId) renderTracks();
+    showToast(`🎶 Agregada a "${pl.name}": ${track.title}`);
+    return true;
+  }
+
+  function removeTrackFromPlaylist(playlistId, filePath) {
+    const pl = customPlaylists.find((p) => p.id === playlistId);
+    if (!pl) return;
+    pl.trackPaths = pl.trackPaths.filter((p) => p !== filePath);
+    savePlaylists();
+    renderPlaylists();
+    if (selectedPlaylistId === playlistId) renderTracks();
+  }
+
+  // Playlist Modal (Create / Rename / Save Auto-DJ Queue)
+  const playlistModal = document.getElementById('playlist-modal');
+  const playlistModalForm = document.getElementById('playlist-modal-form');
+  const playlistModalTitle = document.getElementById('playlist-modal-title');
+  const playlistNameInput = document.getElementById('playlist-name-input');
+  const playlistModalHint = document.getElementById('playlist-modal-hint');
+  let playlistModalMode = 'create'; // 'create' | 'rename' | 'from-queue' | 'from-track'
+  let playlistModalTargetId = null;
+  let playlistModalSeedTrack = null;
+
+  function openPlaylistModal(mode, opts = {}) {
+    playlistModalMode = mode;
+    playlistModalTargetId = opts.playlistId || null;
+    playlistModalSeedTrack = opts.track || null;
+    if (mode === 'rename') {
+      const pl = customPlaylists.find((p) => p.id === opts.playlistId);
+      playlistModalTitle.textContent = '✎ Renombrar Lista';
+      playlistNameInput.value = pl ? pl.name : '';
+      playlistModalHint.textContent = 'Escribe el nuevo nombre para tu lista de reproducción.';
+    } else if (mode === 'from-queue') {
+      playlistModalTitle.textContent = '💾 Guardar Cola Auto-DJ como Lista';
+      playlistNameInput.value = '';
+      playlistModalHint.textContent = `Se guardarán las ${engine.autoDjQueue.length} canciones actuales de tu cola en este mismo orden.`;
+    } else if (mode === 'from-track' && opts.track) {
+      playlistModalTitle.textContent = '🎶 Nueva Lista de Reproducción';
+      playlistNameInput.value = '';
+      playlistModalHint.textContent = `Se creará la lista con "${opts.track.title}".`;
+    } else {
+      playlistModalTitle.textContent = '🎶 Nueva Lista de Reproducción';
+      playlistNameInput.value = '';
+      playlistModalHint.innerHTML = 'Arrastra canciones desde la biblioteca sobre cualquier lista o usa el botón <strong>+📋</strong> en cada canción.';
+    }
+    playlistModal.classList.add('open');
+    setTimeout(() => playlistNameInput.focus(), 40);
+  }
+
+  function closePlaylistModal() {
+    playlistModal.classList.remove('open');
+  }
+
+  document.getElementById('btn-new-playlist').addEventListener('click', () => openPlaylistModal('create'));
+  document.getElementById('btn-close-playlist-modal').addEventListener('click', closePlaylistModal);
+  document.getElementById('btn-cancel-playlist').addEventListener('click', closePlaylistModal);
+
+  const btnSaveQueuePl = document.getElementById('btn-save-queue-playlist');
+  if (btnSaveQueuePl) {
+    btnSaveQueuePl.addEventListener('click', () => {
+      if (!engine.autoDjQueue.length) {
+        showToast('La cola Auto-DJ está vacía');
+        return;
+      }
+      openPlaylistModal('from-queue');
+    });
+  }
+
+  playlistModalForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const name = playlistNameInput.value.trim().slice(0, 40);
+    if (!name) return;
+
+    if (playlistModalMode === 'rename' && playlistModalTargetId) {
+      const pl = customPlaylists.find((p) => p.id === playlistModalTargetId);
+      if (pl) {
+        pl.name = name;
+        savePlaylists();
+        renderPlaylists();
+        if (selectedPlaylistId === pl.id) renderTracks();
+        showToast(`✎ Lista renombrada a: ${name}`);
+      }
+    } else {
+      let trackPaths = [];
+      if (playlistModalMode === 'from-queue') {
+        const seen = new Set();
+        trackPaths = engine.autoDjQueue
+          .map((t) => t.filePath)
+          .filter((fp) => fp && !seen.has(fp) && seen.add(fp));
+      } else if (playlistModalMode === 'from-track' && playlistModalSeedTrack?.filePath) {
+        trackPaths = [playlistModalSeedTrack.filePath];
+      }
+      const newPl = {
+        id: `pl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        name,
+        trackPaths,
+      };
+      customPlaylists.push(newPl);
+      savePlaylists();
+      selectedPlaylistId = newPl.id;
+      renderPlaylists();
+      renderFolders();
+      renderTracks();
+      showToast(`🎶 Lista creada: ${name} (${trackPaths.length} canciones)`);
+    }
+    closePlaylistModal();
+  });
+
+  // Floating Popover for "+📋" button on tracks
+  const playlistPopover = document.getElementById('playlist-popover');
+  function closePlaylistPopover() {
+    playlistPopover.classList.add('hidden');
+  }
+  document.addEventListener('click', (e) => {
+    if (!playlistPopover.classList.contains('hidden') && !playlistPopover.contains(e.target) && !e.target.closest('[data-pl-add]')) {
+      closePlaylistPopover();
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      closePlaylistPopover();
+      closePlaylistModal();
+    }
+  });
+
+  function openPlaylistPopover(track, anchorEl) {
+    const rows = customPlaylists
+      .map((pl) => {
+        const inside = pl.trackPaths.includes(track.filePath);
+        return `<button class="pl-pop-btn ${inside ? 'in-list' : ''}" data-pop-pl="${pl.id}">
+          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${inside ? '✓ ' : '🎵 '}${escapeHtml(pl.name)}</span>
+          <span style="font-size:10px;opacity:0.7;">${pl.trackPaths.length}</span>
+        </button>`;
+      })
+      .join('');
+
+    playlistPopover.innerHTML = `
+      <div class="pl-pop-title" title="${escapeHtml(track.title)}">Agregar: ${escapeHtml(track.title)}</div>
+      ${rows || `<div style="padding:6px 8px;font-size:10px;color:var(--muted);">Aún no tienes listas creadas</div>`}
+      <button class="pl-pop-btn new-pl" data-pop-new="1">＋ Crear nueva lista...</button>
+    `;
+
+    playlistPopover.classList.remove('hidden');
+    const rect = anchorEl.getBoundingClientRect();
+    const popW = Math.max(195, playlistPopover.offsetWidth);
+    const popH = playlistPopover.offsetHeight;
+    let left = rect.right - popW;
+    let top = rect.bottom + 4;
+    if (left < 8) left = 8;
+    if (top + popH > window.innerHeight - 10) top = Math.max(8, rect.top - popH - 4);
+    playlistPopover.style.left = `${left}px`;
+    playlistPopover.style.top = `${top}px`;
+
+    playlistPopover.querySelectorAll('[data-pop-pl]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const plId = btn.dataset.popPl;
+        const pl = customPlaylists.find((p) => p.id === plId);
+        if (!pl) return;
+        if (pl.trackPaths.includes(track.filePath)) {
+          removeTrackFromPlaylist(plId, track.filePath);
+          showToast(`Quitada de "${pl.name}": ${track.title}`);
+        } else {
+          addTrackToPlaylist(plId, track);
+        }
+        closePlaylistPopover();
+      });
+    });
+
+    const newBtn = playlistPopover.querySelector('[data-pop-new]');
+    if (newBtn) {
+      newBtn.addEventListener('click', () => {
+        closePlaylistPopover();
+        openPlaylistModal('from-track', { track });
+      });
+    }
+  }
+
+  let pendingDeletePlId = null;
+  let pendingDeleteTimer = null;
+
+  function renderPlaylists() {
+    const el = document.getElementById('playlist-list');
+    if (!el) return;
+    if (!customPlaylists.length) {
+      el.innerHTML = `<div class="playlist-empty">Sin listas aún · Pulsa <strong>+ Nueva</strong> o <strong>💾</strong> en Auto-DJ</div>`;
+      return;
+    }
+
+    const trackPathSet = new Set(allTracks.map((t) => t.filePath));
+    el.innerHTML = customPlaylists
+      .map((pl) => {
+        const validCount = allTracks.length
+          ? pl.trackPaths.filter((fp) => trackPathSet.has(fp)).length
+          : pl.trackPaths.length;
+        const isConfirming = pendingDeletePlId === pl.id;
+        return `
+        <div class="playlist-item ${selectedPlaylistId === pl.id ? 'active' : ''}" data-pl-id="${pl.id}" title="Clic para abrir · Arrastra canciones aquí para agregar">
+          <span class="playlist-item-name">🎶 ${escapeHtml(pl.name)}</span>
+          <div class="playlist-item-actions">
+            <button class="pl-mini-btn" data-pl-rename="${pl.id}" title="Renombrar lista">✎</button>
+            <button class="pl-mini-btn del" data-pl-del="${pl.id}" title="${isConfirming ? 'Clic otra vez para confirmar' : 'Eliminar lista'}">${isConfirming ? '¿Sí?' : '✕'}</button>
+          </div>
+          <span class="folder-count">${validCount}</span>
+        </div>`;
+      })
+      .join('');
+
+    el.querySelectorAll('.playlist-item').forEach((row) => {
+      const plId = row.dataset.plId;
+      row.addEventListener('click', (e) => {
+        if (e.target.closest('.pl-mini-btn')) return;
+        selectedPlaylistId = plId;
+        renderPlaylists();
+        renderFolders();
+        renderTracks();
+      });
+
+      // Drag & drop songs from Biblioteca directly onto a playlist
+      row.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        row.classList.add('drag-over');
+      });
+      row.addEventListener('dragleave', () => row.classList.remove('drag-over'));
+      row.addEventListener('drop', (e) => {
+        e.preventDefault();
+        row.classList.remove('drag-over');
+        const trkId = e.dataTransfer?.getData('text/plain');
+        const trk = allTracks.find((x) => x.id === trkId);
+        if (trk) addTrackToPlaylist(plId, trk);
+      });
+    });
+
+    el.querySelectorAll('[data-pl-rename]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openPlaylistModal('rename', { playlistId: btn.dataset.plRename });
+      });
+    });
+
+    el.querySelectorAll('[data-pl-del]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const plId = btn.dataset.plDel;
+        if (pendingDeletePlId !== plId) {
+          pendingDeletePlId = plId;
+          clearTimeout(pendingDeleteTimer);
+          pendingDeleteTimer = setTimeout(() => {
+            pendingDeletePlId = null;
+            renderPlaylists();
+          }, 3000);
+          renderPlaylists();
+          return;
+        }
+        const pl = customPlaylists.find((p) => p.id === plId);
+        customPlaylists = customPlaylists.filter((p) => p.id !== plId);
+        pendingDeletePlId = null;
+        if (selectedPlaylistId === plId) selectedPlaylistId = null;
+        savePlaylists();
+        renderPlaylists();
+        renderFolders();
+        renderTracks();
+        if (pl) showToast(`🗑 Lista eliminada: ${pl.name}`);
+      });
+    });
+  }
+
   async function loadLibrary(dir) {
     const res = await api.scanLibrary(dir);
     allTracks = res.tracks || [];
     folders = res.folders || [];
     engine.setLibraryTracks(allTracks);
+    renderPlaylists();
     renderFolders();
     renderTracks();
   }
@@ -139,7 +434,7 @@
     el.innerHTML = items
       .map(
         (f) => `
-      <button class="folder-item ${selectedFolder === f.name ? 'active' : ''}" data-folder="${escapeHtml(f.name)}">
+      <button class="folder-item ${!selectedPlaylistId && selectedFolder === f.name ? 'active' : ''}" data-folder="${escapeHtml(f.name)}">
         <span>${f.name === 'TODAS' ? '📀 Todas las canciones' : '📁 ' + escapeHtml(f.name.replace(/_/g, ' '))}</span>
         <span class="folder-count">${f.count}</span>
       </button>`
@@ -148,7 +443,9 @@
 
     el.querySelectorAll('.folder-item').forEach((btn) => {
       btn.addEventListener('click', () => {
+        selectedPlaylistId = null;
         selectedFolder = btn.dataset.folder;
+        renderPlaylists();
         renderFolders();
         renderTracks();
       });
@@ -157,22 +454,38 @@
 
   function getFilteredTracks() {
     const q = searchQuery.trim().toLowerCase();
-    return allTracks.filter((t) => {
-      if (selectedFolder !== 'TODAS' && t.genre !== selectedFolder) return false;
-      if (!q) return true;
-      return (
+    const activePl = getActivePlaylist();
+    let baseList = allTracks;
+
+    if (activePl) {
+      const byPath = new Map(allTracks.map((t) => [t.filePath, t]));
+      baseList = activePl.trackPaths.map((fp) => byPath.get(fp)).filter(Boolean);
+    } else if (selectedFolder !== 'TODAS') {
+      baseList = allTracks.filter((t) => t.genre === selectedFolder);
+    }
+
+    if (!q) return baseList;
+    return baseList.filter(
+      (t) =>
         t.title.toLowerCase().includes(q) ||
         t.artist.toLowerCase().includes(q) ||
         t.genre.toLowerCase().includes(q)
-      );
-    });
+    );
   }
 
   const trackListEl = document.getElementById('track-list');
 
   function renderTracks() {
     const list = getFilteredTracks();
-    document.getElementById('lib-count').textContent = `🎵 Biblioteca (${list.length})`;
+    const activePl = getActivePlaylist();
+    document.getElementById('lib-count').textContent = activePl
+      ? `🎶 ${activePl.name} (${list.length})`
+      : `🎵 Biblioteca (${list.length})`;
+
+    if (!list.length && activePl) {
+      trackListEl.innerHTML = `<div style="padding:36px 18px;text-align:center;font-size:12px;color:var(--muted);line-height:1.6;">Esta lista aún no tiene canciones.<br/>Ve a <strong>Todas las canciones</strong> y arrastra tus temas sobre <strong>🎶 ${escapeHtml(activePl.name)}</strong> o pulsa <strong>+📋</strong> en cualquier canción.</div>`;
+      return;
+    }
 
     trackListEl.innerHTML = list
       .slice(0, 350)
@@ -186,6 +499,11 @@
           <button class="load-btn a" data-load="A" data-id="${t.id}">A</button>
           <button class="load-btn b" data-load="B" data-id="${t.id}">B</button>
           <button class="load-btn q" data-queue="${t.id}" title="Agregar a cola Auto-DJ">+Cola</button>
+          ${
+            activePl
+              ? `<button class="load-btn rm" data-pl-rm="${t.id}" title="Quitar de esta lista">✕</button>`
+              : `<button class="load-btn pl" data-pl-add="${t.id}" title="Agregar a una lista de reproducción">+📋</button>`
+          }
         </div>
       </div>`
       )
@@ -206,6 +524,22 @@
       if (trk) {
         engine.addToQueue(trk);
         showToast(`+ Cola Auto-DJ: ${trk.title}`);
+      }
+      return;
+    }
+    const plAddBtn = e.target.closest('[data-pl-add]');
+    if (plAddBtn) {
+      e.stopPropagation();
+      const trk = allTracks.find((x) => x.id === plAddBtn.dataset.plAdd);
+      if (trk) openPlaylistPopover(trk, plAddBtn);
+      return;
+    }
+    const plRmBtn = e.target.closest('[data-pl-rm]');
+    if (plRmBtn && selectedPlaylistId) {
+      const trk = allTracks.find((x) => x.id === plRmBtn.dataset.plRm);
+      if (trk) {
+        removeTrackFromPlaylist(selectedPlaylistId, trk.filePath);
+        showToast(`Quitada de la lista: ${trk.title}`);
       }
     }
   });
@@ -315,8 +649,13 @@
   document.getElementById('btn-queue-folder').addEventListener('click', () => {
     const list = getFilteredTracks();
     if (!list.length) return;
-    engine.addManyToQueue(list, true);
-    showToast(`🔀 ${list.length} canciones agregadas a la cola Auto-DJ`);
+    const activePl = getActivePlaylist();
+    engine.addManyToQueue(list, !activePl);
+    showToast(
+      activePl
+        ? `🎶 Lista "${activePl.name}" (${list.length} canciones) agregada en orden a Auto-DJ`
+        : `🔀 ${list.length} canciones agregadas a la cola Auto-DJ`
+    );
   });
 
   document.getElementById('btn-shuffle-queue').addEventListener('click', () => {
