@@ -940,6 +940,24 @@
     document.getElementById('btn-talkover').classList.toggle('talk-active', talkover);
   });
 
+  // PC / Discord System Audio Capture (for guests in Discord voice channel)
+  const btnPcAudio = document.getElementById('btn-pc-audio');
+  const pcAudioBadge = document.getElementById('pc-audio-badge');
+  const volPcAudio = document.getElementById('vol-pc-audio');
+  if (btnPcAudio) {
+    btnPcAudio.addEventListener('click', () => engine.togglePcAudio());
+  }
+  if (volPcAudio) {
+    volPcAudio.addEventListener('input', (e) => engine.setPcAudioVolume(parseFloat(e.target.value)));
+  }
+  engine.on('pcAudioState', ({ active }) => {
+    if (btnPcAudio) btnPcAudio.classList.toggle('pc-active', active);
+    if (pcAudioBadge) {
+      pcAudioBadge.textContent = active ? 'AL AIRE' : 'OFF';
+      pcAudioBadge.style.color = active ? '#818cf8' : 'var(--muted)';
+    }
+  });
+
   // =========================================================================
   // 3B. CUSTOMIZABLE 6-PAD FX SOUNDBOARD (Right-click any pad to customize!)
   // =========================================================================

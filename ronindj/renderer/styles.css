@@ -535,6 +535,7 @@ body {
 }
 .mic-btn.active { background: #e11d48; color: #fff; border-color: #fb7185; }
 .mic-btn.talk-active { background: #f59e0b; color: #090a0d; border-color: #fbbf24; }
+.mic-btn.pc-active { background: #5865f2; color: #fff; border-color: #818cf8; box-shadow: 0 0 12px rgba(88, 101, 242, 0.55); }
 
 .fx-grid {
   display: grid;

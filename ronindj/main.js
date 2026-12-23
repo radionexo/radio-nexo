@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, session } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, session, desktopCapturer } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const http = require('http');
@@ -547,8 +547,20 @@ app.whenReady().then(async () => {
 
   // Auto-grant microphone, audio output selection & Web MIDI permissions
   session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
-    const allowed = new Set(['media', 'midi', 'midiSysex', 'speaker-selection']);
+    const allowed = new Set(['media', 'midi', 'midiSysex', 'speaker-selection', 'display-capture']);
     callback(allowed.has(permission));
+  });
+
+  // Native Windows WASAPI system audio loopback (captures Discord / PC audio for live guests)
+  session.defaultSession.setDisplayMediaRequestHandler(async (_request, callback) => {
+    try {
+      const sources = await desktopCapturer.getSources({ types: ['screen'] });
+      if (!sources.length) return callback({});
+      callback({ video: sources[0], audio: 'loopback' });
+    } catch (err) {
+      console.error('DisplayMedia loopback error:', err);
+      callback({});
+    }
   });
 
   // IPC Handlers

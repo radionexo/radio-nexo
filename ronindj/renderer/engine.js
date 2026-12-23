@@ -505,6 +505,14 @@ class RoninDJEngine {
     this.talkoverActive = false;
     this.micVolume = 1.0;
 
+    // System PC / Discord Loopback Audio (captured via WASAPI loopback, routed ONLY to broadcastDest = zero echo)
+    this.directBroadcastGain = null;
+    this.pcAudioStream = null;
+    this.pcAudioSource = null;
+    this.pcAudioGain = null;
+    this.pcAudioActive = false;
+    this.pcAudioVolume = 1.0;
+
     // Decks
     this.deckA = new RoninDeck('A', this);
     this.deckB = new RoninDeck('B', this);
@@ -671,7 +679,12 @@ class RoninDJEngine {
     this.masterCompressor.connect(this.masterGain);
     this.masterGain.connect(this.masterAnalyser);
     this.masterAnalyser.connect(this.ctx.destination);
-    this.masterGain.connect(this.broadcastDest);
+
+    // Direct broadcast feed (auto-muted smoothly while PC/Discord Loopback is ON to prevent double-audio echo)
+    this.directBroadcastGain = this.ctx.createGain();
+    this.directBroadcastGain.gain.value = 1.0;
+    this.masterGain.connect(this.directBroadcastGain);
+    this.directBroadcastGain.connect(this.broadcastDest);
 
     // Connect Decks
     this.deckA.connect(this.ctx, this.musicBus, this.cueBus);
@@ -831,6 +844,96 @@ class RoninDJEngine {
     this.micVolume = Math.max(0, Math.min(1.5, val));
     if (this.micActive && this.micGain) {
       this.micGain.gain.setTargetAtTime(this.micVolume, this.ctx.currentTime, 0.02);
+    }
+  }
+
+  // System PC / Discord Audio Loopback (lets Discord voice channel guests be heard live on air with ZERO echo)
+  async togglePcAudio() {
+    this.ensureAudioContext();
+    if (this.ctx.state === 'suspended') await this.ctx.resume();
+
+    if (this.pcAudioActive) {
+      this.stopPcAudio();
+      this.emit('toast', '🖥️ Audio PC / Discord desconectado del aire');
+      return false;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getDisplayMedia({
+        video: true,
+        audio: true,
+      });
+
+      // Immediately stop dummy video track so capture uses 0% GPU
+      stream.getVideoTracks().forEach((t) => t.stop());
+
+      const audioTracks = stream.getAudioTracks();
+      if (!audioTracks.length) {
+        this.emit('toast', '⚠️ No se detectó audio del sistema (disponible en Windows).');
+        return false;
+      }
+
+      this.pcAudioStream = new MediaStream(audioTracks);
+      this.pcAudioSource = this.ctx.createMediaStreamSource(this.pcAudioStream);
+
+      if (!this.pcAudioGain) {
+        this.pcAudioGain = this.ctx.createGain();
+        // Routed ONLY to broadcastDest (NEVER to ctx.destination) -> zero feedback loop!
+        this.pcAudioGain.connect(this.broadcastDest);
+      }
+
+      this.pcAudioSource.connect(this.pcAudioGain);
+      const now = this.ctx.currentTime;
+      this.pcAudioGain.gain.setTargetAtTime(this.pcAudioVolume, now, 0.04);
+
+      // Pause duplicate direct feed so DJ NEXO music + Discord are captured cleanly ONCE via system loopback
+      if (this.directBroadcastGain) {
+        this.directBroadcastGain.gain.setTargetAtTime(0, now, 0.04);
+      }
+
+      this.pcAudioActive = true;
+      audioTracks[0].addEventListener('ended', () => {
+        if (this.pcAudioActive) this.stopPcAudio();
+      });
+
+      this.emit('pcAudioState', { active: true });
+      this.emit('toast', '🖥️ Audio PC / Discord AL AIRE (sin eco) — ya se escucha Discord en la radio');
+      return true;
+    } catch (err) {
+      console.error('PC Audio capture error:', err);
+      this.emit('toast', 'No se pudo capturar el audio del PC.');
+      return false;
+    }
+  }
+
+  stopPcAudio() {
+    this.pcAudioActive = false;
+    const now = this.ctx ? this.ctx.currentTime : 0;
+    if (this.pcAudioGain && this.ctx) {
+      this.pcAudioGain.gain.setTargetAtTime(0, now, 0.03);
+    }
+    if (this.directBroadcastGain && this.ctx) {
+      this.directBroadcastGain.gain.setTargetAtTime(1.0, now, 0.04);
+    }
+    if (this.pcAudioSource) {
+      try {
+        this.pcAudioSource.disconnect();
+      } catch {}
+      this.pcAudioSource = null;
+    }
+    if (this.pcAudioStream) {
+      try {
+        this.pcAudioStream.getTracks().forEach((t) => t.stop());
+      } catch {}
+      this.pcAudioStream = null;
+    }
+    this.emit('pcAudioState', { active: false });
+  }
+
+  setPcAudioVolume(val) {
+    this.pcAudioVolume = Math.max(0, Math.min(1.5, val));
+    if (this.pcAudioGain && this.pcAudioActive && this.ctx) {
+      this.pcAudioGain.gain.setTargetAtTime(this.pcAudioVolume, this.ctx.currentTime, 0.02);
     }
   }
 
