@@ -127,6 +127,7 @@ body {
 .sim-btn.active { background: var(--gold); color: #090a0d; }
 .sim-btn.active-ext { background: #0ea5e9; color: #fff; }
 .sim-btn.active-orion { background: #8b5cf6; color: #fff; }
+.sim-btn.locked { opacity: 0.35; cursor: not-allowed; }
 .sim-btn.active-both { background: linear-gradient(90deg, #f43f5e, #e5b45f); color: #090a0d; }
 
 .pill {

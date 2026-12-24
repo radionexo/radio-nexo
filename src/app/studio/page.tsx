@@ -22,6 +22,15 @@ import {
 import { audioEngine } from '@/lib/audioEngine';
 import { radioStore } from '@/lib/radioStore';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
+import {
+  fetchDjPermissionsConfig,
+  saveDjPermissionsConfig,
+  resolveUserRadioPermissions,
+  DEFAULT_GUEST_PERMS,
+  normalizeEmail,
+  DjPermissionsConfig,
+  RadioPermissions,
+} from '@/lib/djPermissions';
 import { broadcastMetricsStore } from '@/lib/broadcastMetricsStore';
 import { reactionsBus, LiveReactionEvent } from '@/lib/reactionsBus';
 import { StudioChatHub } from '@/components/studio/StudioChatHub';
@@ -222,6 +231,91 @@ export default function StudioDashboardPage() {
     bridgeUrl: '',
   });
   const [isSwitchingTarget, setIsSwitchingTarget] = useState(false);
+  const [userPerms, setUserPerms] = useState<RadioPermissions>(DEFAULT_GUEST_PERMS);
+  const [isPermAdmin, setIsPermAdmin] = useState(false);
+  const [permConfig, setPermConfig] = useState<DjPermissionsConfig>({ admins: [], users: {} });
+  const [newPermEmail, setNewPermEmail] = useState('');
+  const [savingPerms, setSavingPerms] = useState(false);
+  const [permToast, setPermToast] = useState('');
+
+  // Load current DJ's radio permissions from Supabase
+  useEffect(() => {
+    let mounted = true;
+    const loadPermissions = async () => {
+      let email = '';
+      let metaAllowed: string[] | null = null;
+      if (isSupabaseConfigured && supabase) {
+        try {
+          const { data } = await supabase.auth.getUser();
+          if (data?.user?.email) {
+            email = data.user.email;
+            const rawAllowed =
+              data.user.app_metadata?.allowed_radios ||
+              data.user.user_metadata?.allowed_radios;
+            if (Array.isArray(rawAllowed)) metaAllowed = rawAllowed;
+          }
+        } catch {}
+      }
+      if (!email && typeof window !== 'undefined') {
+        try {
+          const local = localStorage.getItem('nexo_studio_session');
+          if (local) email = JSON.parse(local).email || '';
+        } catch {}
+      }
+      const cfg = await fetchDjPermissionsConfig();
+      if (!mounted) return;
+      const resolved = resolveUserRadioPermissions(email, cfg, metaAllowed);
+      setPermConfig(cfg);
+      setIsPermAdmin(resolved.isAdmin);
+      setUserPerms(resolved.permissions);
+    };
+    loadPermissions();
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const persistPermissions = async (nextConfig: DjPermissionsConfig, label: string) => {
+    setSavingPerms(true);
+    setPermConfig(nextConfig);
+    const ok = await saveDjPermissionsConfig(nextConfig);
+    setSavingPerms(false);
+    setPermToast(ok ? label : 'Error guardando en Supabase');
+    setTimeout(() => setPermToast(''), 2500);
+  };
+
+  const handleAddPermUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const email = normalizeEmail(newPermEmail);
+    if (!email || !email.includes('@')) return;
+    setNewPermEmail('');
+    const nextConfig: DjPermissionsConfig = {
+      ...permConfig,
+      users: {
+        ...permConfig.users,
+        [email]: permConfig.users[email] || { nexo: true, exodus: false, orion: false },
+      },
+    };
+    await persistPermissions(nextConfig, `Permisos guardados para ${email}`);
+  };
+
+  const handleToggleUserPerm = async (email: string, radioKey: keyof RadioPermissions) => {
+    const cur = permConfig.users[email] || { nexo: true, exodus: false, orion: false };
+    const nextConfig: DjPermissionsConfig = {
+      ...permConfig,
+      users: {
+        ...permConfig.users,
+        [email]: { ...cur, [radioKey]: !cur[radioKey] },
+      },
+    };
+    await persistPermissions(nextConfig, `Actualizado: ${email}`);
+  };
+
+  const handleDeletePermUser = async (email: string) => {
+    const nextUsers = { ...permConfig.users };
+    delete nextUsers[email];
+    await persistPermissions({ ...permConfig, users: nextUsers }, `Eliminado: ${email}`);
+  };
   const [isRefreshingBridge, setIsRefreshingBridge] = useState(false);
   const checkBridgeRef = useRef<(() => Promise<void>) | null>(null);
   const [externalLiveDj, setExternalLiveDj] = useState<{ name: string; email: string } | null>(null);
@@ -468,6 +562,9 @@ export default function StudioDashboardPage() {
   };
 
   const handleToggleRadioTarget = async (radioKey: 'nexo' | 'exodus' | 'orion') => {
+    if (!userPerms[radioKey]) {
+      return;
+    }
     const rawUrl = radioStore.getStationState()?.current_song_url || '';
     const bridgeBase =
       rawUrl.startsWith('https://') && !rawUrl.endsWith('.mp3') && !rawUrl.includes('/songs/')
@@ -757,34 +854,40 @@ export default function StudioDashboardPage() {
               {/* Radio Nexo */}
               <button
                 type="button"
-                disabled={isSwitchingTarget || !bridgeStatus.online}
+                disabled={isSwitchingTarget || !bridgeStatus.online || !userPerms.nexo}
                 onClick={() => handleToggleRadioTarget('nexo')}
                 className={`px-3 py-2.5 rounded-xl border text-xs font-bold transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer disabled:opacity-40 ${
-                  bridgeStatus.activeTargets.nexo
+                  bridgeStatus.activeTargets.nexo && userPerms.nexo
                     ? 'bg-[#e5b45f] text-black border-[#f3c87a] shadow-lg shadow-[#e5b45f]/25'
                     : 'bg-white/5 hover:bg-white/10 text-gray-300 border-white/10'
                 }`}
               >
-                <span>🎙️ Radio Nexo</span>
-                <span className={`text-[10px] font-semibold ${bridgeStatus.activeTargets.nexo ? 'text-black/80' : 'text-gray-500'}`}>
-                  {bridgeStatus.activeTargets.nexo ? '● ACTIVA · radionexo.co' : 'Apagada'}
+                <span>{userPerms.nexo ? '🎙️' : '🔒'} Radio Nexo</span>
+                <span className={`text-[10px] font-semibold ${bridgeStatus.activeTargets.nexo && userPerms.nexo ? 'text-black/80' : 'text-gray-500'}`}>
+                  {!userPerms.nexo
+                    ? 'Sin permiso'
+                    : bridgeStatus.activeTargets.nexo
+                    ? '● ACTIVA · radionexo.co'
+                    : 'Apagada'}
                 </span>
               </button>
 
               {/* Radio Exodus */}
               <button
                 type="button"
-                disabled={isSwitchingTarget || !bridgeStatus.online || !bridgeStatus.externalConfigured}
+                disabled={isSwitchingTarget || !bridgeStatus.online || !bridgeStatus.externalConfigured || !userPerms.exodus}
                 onClick={() => handleToggleRadioTarget('exodus')}
                 className={`px-3 py-2.5 rounded-xl border text-xs font-bold transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer disabled:opacity-40 ${
-                  bridgeStatus.activeTargets.exodus
+                  bridgeStatus.activeTargets.exodus && userPerms.exodus
                     ? 'bg-sky-500 text-white border-sky-400 shadow-lg shadow-sky-500/25'
                     : 'bg-white/5 hover:bg-white/10 text-gray-300 border-white/10'
                 }`}
               >
-                <span>📡 {bridgeStatus.externalRadioName}</span>
-                <span className={`text-[10px] font-semibold ${bridgeStatus.activeTargets.exodus ? 'text-white/90' : 'text-gray-500'}`}>
-                  {!bridgeStatus.externalConfigured
+                <span>{userPerms.exodus ? '📡' : '🔒'} {bridgeStatus.externalRadioName}</span>
+                <span className={`text-[10px] font-semibold ${bridgeStatus.activeTargets.exodus && userPerms.exodus ? 'text-white/90' : 'text-gray-500'}`}>
+                  {!userPerms.exodus
+                    ? 'Sin permiso'
+                    : !bridgeStatus.externalConfigured
                     ? 'Reinicia iniciar-radio.bat'
                     : bridgeStatus.externalRelayStatus === 'connected'
                     ? '● EN VIVO'
@@ -801,17 +904,19 @@ export default function StudioDashboardPage() {
               {/* Radio Orion */}
               <button
                 type="button"
-                disabled={isSwitchingTarget || !bridgeStatus.online || !bridgeStatus.external2Configured}
+                disabled={isSwitchingTarget || !bridgeStatus.online || !bridgeStatus.external2Configured || !userPerms.orion}
                 onClick={() => handleToggleRadioTarget('orion')}
                 className={`px-3 py-2.5 rounded-xl border text-xs font-bold transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer disabled:opacity-40 ${
-                  bridgeStatus.activeTargets.orion
+                  bridgeStatus.activeTargets.orion && userPerms.orion
                     ? 'bg-violet-500 text-white border-violet-400 shadow-lg shadow-violet-500/25'
                     : 'bg-white/5 hover:bg-white/10 text-gray-300 border-white/10'
                 }`}
               >
-                <span>🌌 {bridgeStatus.external2RadioName}</span>
-                <span className={`text-[10px] font-semibold ${bridgeStatus.activeTargets.orion ? 'text-white/90' : 'text-gray-500'}`}>
-                  {!bridgeStatus.external2Configured
+                <span>{userPerms.orion ? '🌌' : '🔒'} {bridgeStatus.external2RadioName}</span>
+                <span className={`text-[10px] font-semibold ${bridgeStatus.activeTargets.orion && userPerms.orion ? 'text-white/90' : 'text-gray-500'}`}>
+                  {!userPerms.orion
+                    ? 'Sin permiso'
+                    : !bridgeStatus.external2Configured
                     ? 'Reinicia iniciar-radio.bat'
                     : bridgeStatus.external2RelayStatus === 'connected'
                     ? '● EN VIVO'
@@ -1082,6 +1187,103 @@ export default function StudioDashboardPage() {
                     </p>
                   </div>
                 </div>
+
+                {/* Admin-Only DJ Radio Permissions Manager (synced with Supabase & DJ NEXO app) */}
+                {isPermAdmin && (
+                  <div className="sm:col-span-2 mt-1 p-3.5 rounded-xl bg-black/30 border border-[#e5b45f]/25 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-[#e5b45f]">
+                        🔐 Permisos de Radios por Locutor (Supabase)
+                      </span>
+                      {permToast && (
+                        <span className="text-[10px] font-semibold text-emerald-400">{permToast}</span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-gray-400 leading-snug">
+                      Por defecto, cualquier locutor invitado <strong className="text-white">solo puede transmitir en Radio Nexo</strong>. Agrega su correo aquí si deseas darle permiso en {bridgeStatus.externalRadioName} o {bridgeStatus.external2RadioName}.
+                    </p>
+
+                    <form onSubmit={handleAddPermUser} className="flex gap-2">
+                      <input
+                        type="email"
+                        value={newPermEmail}
+                        onChange={(e) => setNewPermEmail(e.target.value)}
+                        placeholder="correo.locutor@gmail.com"
+                        required
+                        className="flex-1 min-w-0 bg-black/50 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-[#e5b45f]"
+                      />
+                      <button
+                        type="submit"
+                        disabled={savingPerms}
+                        className="px-3 py-1.5 rounded-lg bg-[#e5b45f] hover:bg-[#f3c87a] text-black text-xs font-bold cursor-pointer disabled:opacity-50"
+                      >
+                        + Agregar
+                      </button>
+                    </form>
+
+                    {Object.keys(permConfig.users).length > 0 && (
+                      <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
+                        {Object.entries(permConfig.users).map(([email, perms]) => (
+                          <div
+                            key={email}
+                            className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white/5 border border-white/5"
+                          >
+                            <span className="text-[11px] font-semibold text-gray-200 truncate max-w-[180px]" title={email}>
+                              {email}
+                            </span>
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                disabled={savingPerms}
+                                onClick={() => handleToggleUserPerm(email, 'nexo')}
+                                className={`px-2 py-0.5 rounded text-[10px] font-bold border cursor-pointer ${
+                                  perms.nexo
+                                    ? 'bg-[#e5b45f]/20 text-[#e5b45f] border-[#e5b45f]/50'
+                                    : 'bg-white/5 text-gray-500 border-white/10'
+                                }`}
+                              >
+                                Nexo
+                              </button>
+                              <button
+                                type="button"
+                                disabled={savingPerms}
+                                onClick={() => handleToggleUserPerm(email, 'exodus')}
+                                className={`px-2 py-0.5 rounded text-[10px] font-bold border cursor-pointer ${
+                                  perms.exodus
+                                    ? 'bg-sky-500/20 text-sky-300 border-sky-400/50'
+                                    : 'bg-white/5 text-gray-500 border-white/10'
+                                }`}
+                              >
+                                Exodus
+                              </button>
+                              <button
+                                type="button"
+                                disabled={savingPerms}
+                                onClick={() => handleToggleUserPerm(email, 'orion')}
+                                className={`px-2 py-0.5 rounded text-[10px] font-bold border cursor-pointer ${
+                                  perms.orion
+                                    ? 'bg-violet-500/20 text-violet-300 border-violet-400/50'
+                                    : 'bg-white/5 text-gray-500 border-white/10'
+                                }`}
+                              >
+                                Orion
+                              </button>
+                              <button
+                                type="button"
+                                disabled={savingPerms}
+                                onClick={() => handleDeletePermUser(email)}
+                                title="Quitar regla personalizada (vuelve a solo Radio Nexo)"
+                                className="px-1.5 py-0.5 rounded text-[10px] text-rose-400 hover:bg-rose-500/20 cursor-pointer"
+                              >
+                                ✕
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             )}
           </div>

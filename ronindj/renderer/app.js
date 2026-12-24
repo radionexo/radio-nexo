@@ -86,6 +86,9 @@
     if (savedCustomName) currentDj.name = savedCustomName;
     localStorage.setItem('ronindj_dj_user', JSON.stringify(currentDj));
     applyAuthUI();
+    if (typeof refreshRadioPermissions === 'function') {
+      await refreshRadioPermissions();
+    }
     showToast(`Bienvenido a DJ NEXO, ${currentDj.name}`);
   });
 
@@ -1256,6 +1259,23 @@
       return;
     }
 
+    // Refresh radio permissions from Supabase and enforce them before going live
+    await refreshRadioPermissions();
+    const enforcedTargets = {
+      nexo: radioPerms.nexo ? activeRadioTargets.nexo : false,
+      exodus: radioPerms.exodus ? activeRadioTargets.exodus : false,
+      orion: radioPerms.orion ? activeRadioTargets.orion : false,
+    };
+    if (!enforcedTargets.nexo && !enforcedTargets.exodus && !enforcedTargets.orion) {
+      if (radioPerms.nexo) enforcedTargets.nexo = true;
+      else if (radioPerms.exodus) enforcedTargets.exodus = true;
+      else if (radioPerms.orion) enforcedTargets.orion = true;
+      else {
+        showToast('⛔ Tu cuenta no tiene permiso para transmitir en ninguna radio.');
+        return;
+      }
+    }
+
     // Acquire exclusive live lock before connecting so 2 DJs never collide
     const lockRes = await api.acquireBroadcastLock(currentDj);
     if (!lockRes.ok) {
@@ -1268,6 +1288,12 @@
       await api.releaseBroadcastLock(currentDj);
       return;
     }
+
+    // Ensure antenna only streams to radios allowed for this DJ (prevents leaking into Exodus/Orion)
+    try {
+      const targetRes = await api.setBroadcastTargets(enforcedTargets);
+      if (targetRes?.ok) updateSimButtons(targetRes.data?.activeTargets || enforcedTargets);
+    } catch {}
 
     clearInterval(lockHeartbeatTimer);
     lockHeartbeatTimer = setInterval(() => {
@@ -1295,26 +1321,78 @@
   if (simExt2Btn) simExt2Btn.textContent = `🌌 ${config.external2RadioName || 'Radio Orion'}`;
 
   let activeRadioTargets = { nexo: true, exodus: false, orion: false };
+  let radioPerms = { nexo: true, exodus: false, orion: false };
   const simBtns = document.querySelectorAll('.sim-btn[data-radio]');
+
+  function renderRadioPermissionLabels() {
+    const nexoBtn = document.querySelector('.sim-btn[data-radio="nexo"]');
+    const extBtn = document.getElementById('sim-ext-btn');
+    const ext2Btn = document.getElementById('sim-ext2-btn');
+    if (nexoBtn) {
+      nexoBtn.textContent = `${radioPerms.nexo ? '🎙️' : '🔒'} Nexo`;
+      nexoBtn.classList.toggle('locked', !radioPerms.nexo);
+      nexoBtn.title = radioPerms.nexo ? 'Transmitir en Radio Nexo' : 'Sin permiso para Radio Nexo';
+    }
+    if (extBtn) {
+      extBtn.textContent = `${radioPerms.exodus ? '📡' : '🔒'} ${config.externalRadioName || 'Exodus'}`;
+      extBtn.classList.toggle('locked', !radioPerms.exodus);
+      extBtn.title = radioPerms.exodus ? `Transmitir en ${config.externalRadioName || 'Radio Exodus'}` : 'Sin permiso para esta radio (restringido por admin)';
+    }
+    if (ext2Btn) {
+      ext2Btn.textContent = `${radioPerms.orion ? '🌌' : '🔒'} ${config.external2RadioName || 'Radio Orion'}`;
+      ext2Btn.classList.toggle('locked', !radioPerms.orion);
+      ext2Btn.title = radioPerms.orion ? `Transmitir en ${config.external2RadioName || 'Radio Orion'}` : 'Sin permiso para esta radio (restringido por admin)';
+    }
+  }
 
   function updateSimButtons(targets) {
     if (targets) activeRadioTargets = { ...activeRadioTargets, ...targets };
     simBtns.forEach((b) => {
       const r = b.dataset.radio;
+      const allowed = Boolean(radioPerms[r]);
       b.classList.remove('active', 'active-ext', 'active-orion', 'active-both');
-      if (activeRadioTargets[r]) {
+      if (allowed && activeRadioTargets[r]) {
         if (r === 'exodus') b.classList.add('active-ext');
         else if (r === 'orion') b.classList.add('active-orion');
         else b.classList.add('active');
       }
     });
   }
+
+  async function refreshRadioPermissions() {
+    if (!currentDj || !currentDj.email) {
+      radioPerms = { nexo: true, exodus: false, orion: false };
+      renderRadioPermissionLabels();
+      updateSimButtons();
+      return;
+    }
+    try {
+      const res = await api.getRadioPermissions(currentDj);
+      if (res?.ok && res.permissions) {
+        radioPerms = res.permissions;
+      }
+    } catch {}
+    renderRadioPermissionLabels();
+    updateSimButtons();
+  }
+
+  renderRadioPermissionLabels();
   updateSimButtons(activeRadioTargets);
+  refreshRadioPermissions();
 
   simBtns.forEach((btn) => {
     btn.addEventListener('click', async () => {
       const key = btn.dataset.radio;
-      const next = { ...activeRadioTargets, [key]: !activeRadioTargets[key] };
+      if (!radioPerms[key]) {
+        showToast('🔒 No tienes permiso para transmitir en esa radio');
+        return;
+      }
+      const next = {
+        nexo: radioPerms.nexo ? activeRadioTargets.nexo : false,
+        exodus: radioPerms.exodus ? activeRadioTargets.exodus : false,
+        orion: radioPerms.orion ? activeRadioTargets.orion : false,
+        [key]: !activeRadioTargets[key],
+      };
       if (!next.nexo && !next.exodus && !next.orion) {
         showToast('Debe quedar al menos 1 radio activa');
         return;

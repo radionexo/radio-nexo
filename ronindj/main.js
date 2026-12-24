@@ -67,6 +67,8 @@ const EXTERNAL_RADIO_NAME = envVars.EXTERNAL_RADIO_NAME || PUBLIC_DEFAULTS.EXTER
 const EXTERNAL2_RADIO_NAME = envVars.EXTERNAL2_RADIO_NAME || PUBLIC_DEFAULTS.EXTERNAL2_RADIO_NAME;
 const TUNNEL_URL = (envVars.CLOUDFLARE_TUNNEL_URL || PUBLIC_DEFAULTS.TUNNEL_URL).replace(/\/+$/, '');
 const LIVE_LOCK_ROW_ID = '77777777-7777-4777-8777-777777777777';
+const PERMISSIONS_ROW_ID = '88888888-8888-4888-8888-888888888888';
+const DEFAULT_ADMIN_EMAILS = ['pedrojmcalderon@gmail.com', 'radionexo.co@gmail.com'];
 const LOCK_TTL_MS = 180000; // 3 minutes auto-expiry safety
 
 let activeSessionDj = null; // { email, name } of DJ holding broadcast lock in this window
@@ -385,10 +387,69 @@ async function supabaseLogin(email, password) {
   const name =
     user.user_metadata?.name ||
     (user.email ? user.email.split('@')[0] : 'Locutor NEXO');
+  const rawAllowed = user.app_metadata?.allowed_radios || user.user_metadata?.allowed_radios;
   return {
     ok: true,
-    user: { id: user.id, email: user.email, name },
+    user: {
+      id: user.id,
+      email: user.email,
+      name,
+      allowedRadios: Array.isArray(rawAllowed) ? rawAllowed : null,
+    },
   };
+}
+
+// Resolve per-DJ Radio Permissions from Supabase (strict by default: guest DJs only get Radio Nexo)
+async function getRadioPermissions(dj) {
+  const normEmail = String(dj?.email || '').trim().toLowerCase();
+  const defaultAdmins = new Set(DEFAULT_ADMIN_EMAILS.map((e) => e.toLowerCase()));
+  let admins = new Set(defaultAdmins);
+  let users = {};
+
+  const res = await supabaseRequest(
+    'GET',
+    `/rest/v1/playlists?id=eq.${PERMISSIONS_ROW_ID}&select=id,description`
+  );
+  if (res.ok && Array.isArray(res.data) && res.data.length) {
+    try {
+      const parsed = JSON.parse(res.data[0].description || '{}');
+      if (Array.isArray(parsed.admins)) {
+        parsed.admins.forEach((a) => admins.add(String(a || '').trim().toLowerCase()));
+      }
+      if (parsed.users && typeof parsed.users === 'object') {
+        for (const [k, v] of Object.entries(parsed.users)) {
+          const nk = String(k || '').trim().toLowerCase();
+          if (nk && v && typeof v === 'object') {
+            users[nk] = {
+              nexo: v.nexo !== false,
+              exodus: Boolean(v.exodus),
+              orion: Boolean(v.orion),
+            };
+          }
+        }
+      }
+    } catch {}
+  }
+
+  if (normEmail && admins.has(normEmail)) {
+    return { ok: true, isAdmin: true, permissions: { nexo: true, exodus: true, orion: true } };
+  }
+  if (normEmail && users[normEmail]) {
+    return { ok: true, isAdmin: false, permissions: users[normEmail] };
+  }
+  if (Array.isArray(dj?.allowedRadios)) {
+    const set = new Set(dj.allowedRadios.map((r) => String(r).toLowerCase().trim()));
+    return {
+      ok: true,
+      isAdmin: false,
+      permissions: {
+        nexo: set.has('nexo'),
+        exodus: set.has('exodus'),
+        orion: set.has('orion'),
+      },
+    };
+  }
+  return { ok: true, isAdmin: false, permissions: { nexo: true, exodus: false, orion: false } };
 }
 
 // Broadcast Lock (prevents 2 DJs from transmitting simultaneously and colliding)
@@ -668,6 +729,8 @@ app.whenReady().then(async () => {
   ipcMain.handle('auth:login', (_evt, { email, password }) =>
     supabaseLogin(email, password)
   );
+
+  ipcMain.handle('auth:permissions', (_evt, dj) => getRadioPermissions(dj));
 
   ipcMain.handle('lock:acquire', (_evt, dj) => acquireBroadcastLock(dj));
   ipcMain.handle('lock:heartbeat', (_evt, dj) => heartbeatBroadcastLock(dj));

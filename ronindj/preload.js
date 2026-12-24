@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld('roninAPI', {
   updateNowPlaying: (title, artist) =>
     ipcRenderer.invoke('radio:updateNowPlaying', { title, artist }),
   login: (email, password) => ipcRenderer.invoke('auth:login', { email, password }),
+  getRadioPermissions: (dj) => ipcRenderer.invoke('auth:permissions', dj),
   acquireBroadcastLock: (dj) => ipcRenderer.invoke('lock:acquire', dj),
   heartbeatBroadcastLock: (dj) => ipcRenderer.invoke('lock:heartbeat', dj),
   releaseBroadcastLock: (dj) => ipcRenderer.invoke('lock:release', dj),
