@@ -32,6 +32,7 @@ import {
   DjPermissionsConfig,
   RadioPermissions,
 } from '@/lib/djPermissions';
+import { fetchTopSongs, TopSongEntry } from '@/lib/songLikesStore';
 import { broadcastMetricsStore } from '@/lib/broadcastMetricsStore';
 import { reactionsBus, LiveReactionEvent } from '@/lib/reactionsBus';
 import { StudioChatHub } from '@/components/studio/StudioChatHub';
@@ -169,7 +170,7 @@ const SOUNDBOARD_EFFECTS: {
   { id: 'jingle', label: 'Jingle Nexo', emoji: '✨', keyHint: '6' },
 ];
 
-type ConsoleTab = 'mixer' | 'push' | 'signal' | 'permissions';
+type ConsoleTab = 'mixer' | 'push' | 'signal' | 'top' | 'permissions';
 
 export default function StudioDashboardPage() {
   const [stationState, setStationState] = useState<StationState>(radioStore.getStationState());
@@ -238,6 +239,22 @@ export default function StudioDashboardPage() {
   const [newPermEmail, setNewPermEmail] = useState('');
   const [savingPerms, setSavingPerms] = useState(false);
   const [permToast, setPermToast] = useState('');
+  const [topSongs, setTopSongs] = useState<TopSongEntry[]>([]);
+  const [loadingTopSongs, setLoadingTopSongs] = useState(false);
+
+  const loadTopSongs = useCallback(async () => {
+    setLoadingTopSongs(true);
+    try {
+      const list = await fetchTopSongs();
+      setTopSongs(list);
+    } finally {
+      setLoadingTopSongs(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadTopSongs();
+  }, [loadTopSongs]);
 
   // Load current DJ's radio permissions from Supabase
   useEffect(() => {
@@ -862,7 +879,23 @@ export default function StudioDashboardPage() {
                 <span className="text-[10px] text-gray-400">
                   Activa 1, 2 o las 3 radios a la vez
                 </span>
-                {isPermAdmin && (
+                <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('top');
+                  loadTopSongs();
+                }}
+                className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                  activeTab === 'top'
+                    ? 'bg-[#e5b45f] text-black shadow-md shadow-[#e5b45f]/20'
+                    : 'text-gray-400 hover:text-white hover:bg-white/5'
+                }`}
+              >
+                <span>❤️</span>
+                <span>Top Votadas</span>
+              </button>
+
+              {isPermAdmin && (
                   <button
                     type="button"
                     onClick={() => setActiveTab('permissions')}
@@ -1053,6 +1086,22 @@ export default function StudioDashboardPage() {
                 <span>Señal & Antena</span>
               </button>
 
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('top');
+                  loadTopSongs();
+                }}
+                className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                  activeTab === 'top'
+                    ? 'bg-[#e5b45f] text-black shadow-md shadow-[#e5b45f]/20'
+                    : 'text-gray-400 hover:text-white hover:bg-white/5'
+                }`}
+              >
+                <span>❤️</span>
+                <span>Top Votadas</span>
+              </button>
+
               {isPermAdmin && (
                 <button
                   type="button"
@@ -1229,7 +1278,63 @@ export default function StudioDashboardPage() {
               </div>
             )}
 
-            {/* Tab 4: Admin Radio Permissions per DJ (synced with Supabase & DJ NEXO) */}
+            {/* Tab 4: Community Top Liked Songs */}
+            {activeTab === 'top' && (
+              <div className="p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-bold text-[#e5b45f]">
+                      ❤️ Canciones Más Votadas por los Oyentes
+                    </p>
+                    <p className="text-[11px] text-gray-400 mt-0.5">
+                      Ranking en vivo basado en los corazones enviados desde radionexo.co.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={loadTopSongs}
+                    disabled={loadingTopSongs}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-semibold text-gray-200 cursor-pointer disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-3 h-3 ${loadingTopSongs ? 'animate-spin' : ''}`} />
+                    Actualizar
+                  </button>
+                </div>
+
+                {topSongs.length === 0 ? (
+                  <div className="p-5 rounded-xl bg-black/25 border border-white/5 text-center text-xs text-gray-400">
+                    Aún no hay canciones votadas. Apenas los oyentes toquen el ❤️ en radionexo.co aparecerán aquí ordenadas por votos.
+                  </div>
+                ) : (
+                  <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                    {topSongs.slice(0, 15).map((song, idx) => (
+                      <div
+                        key={song.key}
+                        className="flex items-center gap-3 px-3 py-2 rounded-xl bg-white/5 border border-white/10"
+                      >
+                        <span className="w-6 text-center text-xs font-black text-[#e5b45f] shrink-0">
+                          #{idx + 1}
+                        </span>
+                        <img
+                          src={song.artworkUrl || '/cover_default.webp'}
+                          alt={song.title}
+                          className="w-9 h-9 rounded-lg object-cover border border-white/10 shrink-0"
+                        />
+                        <div className="flex-1 min-w-0">
+                          <p className="text-xs font-bold text-white truncate">{song.title}</p>
+                          <p className="text-[10px] text-gray-400 truncate">{song.artist}</p>
+                        </div>
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-500/15 border border-rose-400/35 text-rose-300 text-[11px] font-bold shrink-0">
+                          ❤️ {song.likes}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Tab 5: Admin Radio Permissions per DJ (synced with Supabase & DJ NEXO) */}
             {activeTab === 'permissions' && isPermAdmin && (
               <div className="p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
