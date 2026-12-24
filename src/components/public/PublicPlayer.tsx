@@ -1090,45 +1090,33 @@ export default function PublicPlayer({ onOpenRequestModal }: PublicPlayerProps) 
               </button>
             </div>
 
-            <div className="space-y-2.5 max-w-md w-full mx-auto pb-2">
-              <div className="grid grid-cols-2 gap-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    hapticTap(12);
-                    setIsCarMode(false);
-                    onOpenRequestModal();
-                  }}
-                  className="py-3.5 rounded-2xl glass-panel-gold text-[#e5b45f] font-bold text-sm flex items-center justify-center gap-2 active:scale-95 cursor-pointer"
-                >
-                  <Music2 className="w-5 h-5" />
-                  <span>Pedir</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    hapticTap(12);
-                    handleToggleMute();
-                  }}
-                  className={`py-3.5 rounded-2xl border font-bold text-sm flex items-center justify-center gap-2 active:scale-95 cursor-pointer ${
-                    isMuted
-                      ? 'bg-rose-500/20 border-rose-500/50 text-rose-300'
-                      : 'glass-panel text-white'
-                  }`}
-                >
-                  {isMuted ? <VolumeX className="w-5 h-5" /> : <Volume2 className="w-5 h-5 text-[#e5b45f]" />}
-                  <span>{isMuted ? 'Silenciado' : 'Sonido ON'}</span>
-                </button>
-              </div>
+            <div className="grid grid-cols-2 gap-3 max-w-md w-full mx-auto pb-2">
               <button
                 type="button"
                 onClick={() => {
                   hapticTap(12);
                   setIsCarMode(false);
+                  onOpenRequestModal();
                 }}
-                className="w-full py-3 rounded-2xl bg-white/10 hover:bg-white/15 border border-white/15 text-white font-bold text-xs uppercase tracking-wider active:scale-95 cursor-pointer"
+                className="py-3.5 rounded-2xl glass-panel-gold text-[#e5b45f] font-bold text-sm flex items-center justify-center gap-2 active:scale-95 cursor-pointer"
               >
-                ✕ Salir de Modo Carro
+                <Music2 className="w-5 h-5" />
+                <span>Pedir</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  hapticTap(12);
+                  handleToggleMute();
+                }}
+                className={`py-3.5 rounded-2xl border font-bold text-sm flex items-center justify-center gap-2 active:scale-95 cursor-pointer ${
+                  isMuted
+                    ? 'bg-rose-500/20 border-rose-500/50 text-rose-300'
+                    : 'glass-panel text-white'
+                }`}
+              >
+                {isMuted ? <VolumeX className="w-5 h-5" /> : <Volume2 className="w-5 h-5 text-[#e5b45f]" />}
+                <span>{isMuted ? 'Silenciado' : 'Sonido ON'}</span>
               </button>
             </div>
           </div>,
