@@ -83,7 +83,7 @@ export default function NexoRadioPublicPage() {
   const whatsappChannelUrl = 'https://whatsapp.com/channel/0029VbE8iyG6BIEmBpfKPK0g';
 
   return (
-    <div className="fixed inset-0 bg-[#050608] text-[#f4f5f7] flex flex-col font-sans overflow-hidden">
+    <div className="relative h-screen bg-[#050608] text-[#f4f5f7] flex flex-col font-sans overflow-hidden">
       {/* Native Launch Splash Screen */}
       <AppSplashScreen />
 
@@ -97,7 +97,7 @@ export default function NexoRadioPublicPage() {
       {/* ========================================================= */}
       {/* TOP APP HEADER (SAFE-AREA AWARE FOR INSTALLED MOBILE PWA) */}
       {/* ========================================================= */}
-      <header className="relative z-30 pt-safe border-b border-white/[0.06] glass-panel-subtle shrink-0">
+      <header className="relative z-30 border-b border-white/[0.06] glass-panel-subtle shrink-0">
         <div className="flex items-center justify-between px-4 sm:px-6 h-14">
           {/* Mobile Brand Mark */}
           <div className="flex items-center gap-2.5 lg:hidden">
@@ -649,10 +649,10 @@ export default function NexoRadioPublicPage() {
       )}
 
       {/* ========================================================= */}
-      {/* NATIVE MOBILE BOTTOM TAB BAR (FULL EDGE-TO-EDGE BOTTOM) */}
+      {/* NATIVE MOBILE BOTTOM TAB BAR */}
       {/* ========================================================= */}
-      <nav className="lg:hidden shrink-0 z-40 bg-[#090b10]/90 backdrop-blur-2xl border-t border-white/[0.09] pb-safe shadow-[0_-8px_30px_rgba(0,0,0,0.65)]">
-        <div className="grid grid-cols-4 items-center px-2 pt-2 pb-1">
+      <nav className="lg:hidden sticky bottom-0 z-40 shrink-0 bg-[#090b10]/95 backdrop-blur-2xl border-t border-white/[0.09] py-2 shadow-[0_-8px_30px_rgba(0,0,0,0.65)]">
+        <div className="grid grid-cols-4 items-center px-2">
           <button
             type="button"
             onClick={() => {
