@@ -29,6 +29,7 @@ import { radioStore } from '@/lib/radioStore';
 import { chatStore } from '@/lib/chatStore';
 import { scheduleStore, ScheduleItem } from '@/lib/scheduleStore';
 import { publicPlayerBus, PublicPlayerSnapshot } from '@/lib/publicPlayerBus';
+import { hapticTap } from '@/lib/artworkService';
 import { StationState } from '@/lib/types';
 
 type MobileTab = 'home' | 'chat' | 'schedule' | 'community';
@@ -604,8 +605,8 @@ export default function NexoRadioPublicPage() {
           >
             <div className="relative w-10 h-10 rounded-full p-[1.5px] bg-gradient-to-tr from-[#b9832d] to-[#f5cd82] shrink-0">
               <img
-                src="/cover_default.webp"
-                alt="Radio Nexo"
+                src={playerSnap.artworkUrl || '/cover_default.webp'}
+                alt={playerSnap.title}
                 className={`w-full h-full rounded-full object-cover ${playerSnap.isPlaying ? 'animate-spin-slow' : ''}`}
               />
             </div>
@@ -629,6 +630,7 @@ export default function NexoRadioPublicPage() {
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
+                hapticTap(14);
                 publicPlayerBus.triggerTogglePlay();
               }}
               aria-label={playerSnap.isPlaying ? 'Pausar' : 'Reproducir'}
@@ -653,7 +655,10 @@ export default function NexoRadioPublicPage() {
         <div className="grid grid-cols-4 items-center px-2 pt-2 pb-1">
           <button
             type="button"
-            onClick={() => setMobileTab('home')}
+            onClick={() => {
+              hapticTap(10);
+              setMobileTab('home');
+            }}
             className={`relative flex flex-col items-center gap-1 py-1 rounded-xl transition-all active:scale-90 cursor-pointer ${
               mobileTab === 'home' ? 'text-[#e5b45f]' : 'text-gray-400'
             }`}
@@ -667,7 +672,10 @@ export default function NexoRadioPublicPage() {
 
           <button
             type="button"
-            onClick={() => setMobileTab('chat')}
+            onClick={() => {
+              hapticTap(10);
+              setMobileTab('chat');
+            }}
             className={`relative flex flex-col items-center gap-1 py-1 rounded-xl transition-all active:scale-90 cursor-pointer ${
               mobileTab === 'chat' ? 'text-[#e5b45f]' : 'text-gray-400'
             }`}
@@ -688,7 +696,10 @@ export default function NexoRadioPublicPage() {
 
           <button
             type="button"
-            onClick={() => setMobileTab('schedule')}
+            onClick={() => {
+              hapticTap(10);
+              setMobileTab('schedule');
+            }}
             className={`relative flex flex-col items-center gap-1 py-1 rounded-xl transition-all active:scale-90 cursor-pointer ${
               mobileTab === 'schedule' ? 'text-[#e5b45f]' : 'text-gray-400'
             }`}
@@ -702,7 +713,10 @@ export default function NexoRadioPublicPage() {
 
           <button
             type="button"
-            onClick={() => setMobileTab('community')}
+            onClick={() => {
+              hapticTap(10);
+              setMobileTab('community');
+            }}
             className={`relative flex flex-col items-center gap-1 py-1 rounded-xl transition-all active:scale-90 cursor-pointer ${
               mobileTab === 'community' ? 'text-[#e5b45f]' : 'text-gray-400'
             }`}

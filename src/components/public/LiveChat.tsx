@@ -547,76 +547,91 @@ export function LiveChatView({ isDj = false, onClose, hideHeader = false }: Live
             const isMe = msg.user_id === currentUserId;
             const isMsgDj = Boolean(msg.is_dj);
             const msgBadge = !isMsgDj ? getUserBadge(msg.user_name, userMessageCounts) : null;
+            const avatarLetter = (msg.user_name || 'O').replace(/^[^\p{L}\p{N}]+/u, '').slice(0, 1).toUpperCase() || 'N';
 
             return (
               <div
                 key={msg.id}
-                className={`group flex flex-col text-xs transition-all ${
-                  isMe ? 'items-end' : 'items-start'
+                className={`group flex gap-2 text-xs transition-all ${
+                  isMe ? 'flex-row-reverse items-end' : 'items-start'
                 }`}
               >
-                {/* Sender info */}
-                <div className="flex items-center gap-1.5 mb-0.5 px-1 flex-wrap">
-                  {isMsgDj ? (
-                    <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-md bg-[#e5b45f]/20 border border-[#e5b45f]/40 text-[#e5b45f] text-[10px] font-bold tracking-wide">
-                      <ShieldCheck className="w-3 h-3" />
-                      {msg.user_name}
+                {!isMe && (
+                  <div
+                    className={`w-7 h-7 rounded-full shrink-0 flex items-center justify-center text-[10px] font-extrabold mt-0.5 border ${
+                      isMsgDj
+                        ? 'bg-gradient-to-tr from-[#b9832d] to-[#f5cd82] text-black border-[#f5cd82]/60 shadow-sm shadow-[#e5b45f]/30'
+                        : 'bg-white/[0.06] text-[#e5b45f] border-white/10'
+                    }`}
+                  >
+                    {isMsgDj ? '🎧' : avatarLetter}
+                  </div>
+                )}
+
+                <div className={`flex flex-col min-w-0 max-w-[84%] ${isMe ? 'items-end' : 'items-start'}`}>
+                  {/* Sender info */}
+                  <div className="flex items-center gap-1.5 mb-0.5 px-1 flex-wrap">
+                    {isMsgDj ? (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#e5b45f]/20 border border-[#e5b45f]/40 text-[#e5b45f] text-[10px] font-bold tracking-wide">
+                        <ShieldCheck className="w-3 h-3" />
+                        {msg.user_name}
+                      </span>
+                    ) : (
+                      <>
+                        <span
+                          className={`font-semibold text-[11px] ${
+                            isMe ? 'text-[#e5b45f]' : 'text-gray-300'
+                          }`}
+                        >
+                          {msg.user_name}{' '}
+                          {isMe && <span className="text-[10px] text-gray-400">(Tú)</span>}
+                        </span>
+                        {msgBadge && msgBadge.tier !== 'new' && (
+                          <span
+                            className={`inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded-full border text-[9px] font-black ${msgBadge.className}`}
+                          >
+                            <span>{msgBadge.emoji}</span>
+                            <span>{msgBadge.label}</span>
+                          </span>
+                        )}
+                      </>
+                    )}
+                    <span className="text-[10px] text-gray-500">
+                      {formatMessageTime(msg.created_at)}
                     </span>
-                  ) : (
-                    <>
-                      <span
-                        className={`font-semibold text-[11px] ${
-                          isMe ? 'text-[#e5b45f]' : 'text-gray-300'
+                    {!isMe && (
+                      <button
+                        type="button"
+                        onClick={() => handleReplyTo(msg.user_name)}
+                        className="opacity-60 sm:opacity-0 group-hover:opacity-100 text-gray-400 hover:text-[#e5b45f] transition-opacity p-0.5 cursor-pointer"
+                        title={`Responder a ${msg.user_name}`}
+                      >
+                        <Reply className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Message Bubble or Sticker */}
+                  {(() => {
+                    const sticker = parseStickerCode(msg.text);
+                    if (sticker) {
+                      return <StickerMessage sticker={sticker} />;
+                    }
+                    return (
+                      <div
+                        className={`px-3.5 py-2 rounded-2xl break-words select-text ${
+                          isMsgDj
+                            ? 'bg-gradient-to-r from-[#e5b45f]/22 to-[#f3c87a]/10 border border-[#e5b45f]/45 text-amber-50 shadow-md shadow-[#e5b45f]/10 rounded-tl-sm'
+                            : isMe
+                            ? 'bg-gradient-to-tr from-[#d9a149] to-[#f5cd82] text-black font-semibold rounded-tr-sm shadow-md shadow-[#e5b45f]/15'
+                            : 'bg-white/[0.07] text-gray-100 border border-white/[0.08] rounded-tl-sm'
                         }`}
                       >
-                        {msg.user_name}{' '}
-                        {isMe && <span className="text-[10px] text-gray-400">(Tú)</span>}
-                      </span>
-                      {msgBadge && msgBadge.tier !== 'new' && (
-                        <span
-                          className={`inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded-full border text-[9px] font-black ${msgBadge.className}`}
-                        >
-                          <span>{msgBadge.emoji}</span>
-                          <span>{msgBadge.label}</span>
-                        </span>
-                      )}
-                    </>
-                  )}
-                  <span className="text-[10px] text-gray-500">
-                    {formatMessageTime(msg.created_at)}
-                  </span>
-                  {!isMe && (
-                    <button
-                      type="button"
-                      onClick={() => handleReplyTo(msg.user_name)}
-                      className="opacity-60 sm:opacity-0 group-hover:opacity-100 text-gray-400 hover:text-[#e5b45f] transition-opacity p-0.5 cursor-pointer"
-                      title={`Responder a ${msg.user_name}`}
-                    >
-                      <Reply className="w-3 h-3" />
-                    </button>
-                  )}
+                        <p className="leading-relaxed">{msg.text}</p>
+                      </div>
+                    );
+                  })()}
                 </div>
-
-                {/* Message Bubble or Sticker */}
-                {(() => {
-                  const sticker = parseStickerCode(msg.text);
-                  if (sticker) {
-                    return <StickerMessage sticker={sticker} />;
-                  }
-                  return (
-                    <div
-                      className={`px-3 py-2 rounded-2xl max-w-[85%] break-words select-text ${
-                        isMsgDj
-                          ? 'bg-gradient-to-r from-[#e5b45f]/20 to-[#f3c87a]/10 border border-[#e5b45f]/40 text-amber-100 shadow-sm shadow-[#e5b45f]/10 rounded-tl-sm'
-                          : isMe
-                          ? 'bg-[#e5b45f] text-black font-medium rounded-tr-sm shadow-md'
-                          : 'bg-white/10 text-gray-200 border border-white/5 rounded-tl-sm'
-                      }`}
-                    >
-                      <p className="leading-relaxed">{msg.text}</p>
-                    </div>
-                  );
-                })()}
               </div>
             );
           })

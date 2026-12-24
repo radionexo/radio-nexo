@@ -6,6 +6,7 @@ export interface PublicPlayerSnapshot {
   title: string;
   subtitle: string;
   liveDjName: string | null;
+  artworkUrl: string;
 }
 
 type StateListener = (snap: PublicPlayerSnapshot) => void;
@@ -18,6 +19,7 @@ class PublicPlayerBus {
     title: 'RADIO NEXO',
     subtitle: 'Señal Oficial · En Vivo',
     liveDjName: null,
+    artworkUrl: '/cover_default.webp',
   };
   private listeners = new Set<StateListener>();
   private toggleHandler: CommandHandler | null = null;

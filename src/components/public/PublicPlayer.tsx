@@ -1,12 +1,20 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
-import { Play, Pause, Volume2, Volume1, VolumeX, Music2, Share2, Check, Sparkles, Moon } from 'lucide-react';
+import { Play, Pause, Volume2, Volume1, VolumeX, Music2, Share2, Check, Sparkles, Moon, History, Car, X, ExternalLink } from 'lucide-react';
 import { radioStore } from '@/lib/radioStore';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import { reactionsBus, ReactionEmoji, LiveReactionEvent } from '@/lib/reactionsBus';
 import { liveInteractiveBus, OnAirDedication } from '@/lib/liveInteractiveBus';
 import { publicPlayerBus } from '@/lib/publicPlayerBus';
+import {
+  resolveTrackArtwork,
+  recordRecentTrack,
+  getRecentTracks,
+  getSpotifySearchUrl,
+  hapticTap,
+  RecentTrackItem,
+} from '@/lib/artworkService';
 import { StationState } from '@/lib/types';
 
 const VOLUME_STORAGE_KEY = 'nexo_listener_volume_v1';
@@ -31,6 +39,11 @@ export default function PublicPlayer({ onOpenRequestModal }: PublicPlayerProps) 
   const [floatingReactions, setFloatingReactions] = useState<LiveReactionEvent[]>([]);
   const [onAirDedication, setOnAirDedication] = useState<OnAirDedication | null>(null);
   const [liveDjName, setLiveDjName] = useState<string | null>(null);
+  const [artworkUrl, setArtworkUrl] = useState<string>('/cover_default.webp');
+  const [recentTracks, setRecentTracks] = useState<RecentTrackItem[]>([]);
+  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [isCarMode, setIsCarMode] = useState(false);
+  const spectrumCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   // Fetch active live DJ name (from DJ NEXO / RoninDJ) on load & every 30s
   useEffect(() => {
@@ -409,19 +422,103 @@ export default function PublicPlayer({ onOpenRequestModal }: PublicPlayerProps) 
       ? 'Sesión en Directo · Radio Nexo'
       : stationState.current_song_artist;
 
-  // iOS Lock Screen & Control Center integration (Media Session API)
+  // Load initial recent tracks history
+  useEffect(() => {
+    setRecentTracks(getRecentTracks());
+  }, []);
+
+  // Automatically fetch HD Album Artwork & record Recent Tracks whenever song changes
+  useEffect(() => {
+    let cancelled = false;
+    resolveTrackArtwork(displayTitle, displaySubtitle).then((art) => {
+      if (cancelled) return;
+      setArtworkUrl(art);
+      const updated = recordRecentTrack(displayTitle, displaySubtitle, art);
+      setRecentTracks(updated);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [displayTitle, displaySubtitle]);
+
+  // Smooth 40-bar Golden Radial Spectrum Visualizer around the Vinyl Disc (runs only while playing)
+  useEffect(() => {
+    const canvas = spectrumCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const size = 320;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = size * dpr;
+    canvas.height = size * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    if (!isPlaying) {
+      ctx.clearRect(0, 0, size, size);
+      return;
+    }
+
+    let rafId = 0;
+    let lastDraw = 0;
+    const bars = 44;
+    const cx = size / 2;
+    const cy = size / 2;
+    const innerR = 124;
+
+    const draw = (ts: number) => {
+      rafId = requestAnimationFrame(draw);
+      if (document.hidden || ts - lastDraw < 33) return; // ~30fps battery-friendly
+      lastDraw = ts;
+
+      ctx.clearRect(0, 0, size, size);
+      const t = ts * 0.0032;
+
+      for (let i = 0; i < bars; i++) {
+        const angle = (i / bars) * Math.PI * 2 - Math.PI / 2;
+        const wave =
+          Math.sin(t * 1.9 + i * 0.55) * 0.45 +
+          Math.sin(t * 3.1 - i * 0.9) * 0.3 +
+          Math.cos(t * 1.1 + i * 0.3) * 0.25;
+        const amp = Math.max(0.12, (wave + 1) * 0.5);
+        const len = 5 + amp * 20;
+
+        const x1 = cx + Math.cos(angle) * innerR;
+        const y1 = cy + Math.sin(angle) * innerR;
+        const x2 = cx + Math.cos(angle) * (innerR + len);
+        const y2 = cy + Math.sin(angle) * (innerR + len);
+
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.lineCap = 'round';
+        ctx.lineWidth = 2.6;
+        ctx.strokeStyle =
+          amp > 0.72
+            ? 'rgba(245, 205, 130, 0.92)'
+            : `rgba(229, 180, 95, ${(0.28 + amp * 0.52).toFixed(2)})`;
+        ctx.stroke();
+      }
+    };
+
+    rafId = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(rafId);
+  }, [isPlaying]);
+
+  // iOS Lock Screen & Control Center integration (Media Session API with real HD Album Art)
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
     try {
+      const isExternalArt = artworkUrl.startsWith('http');
       navigator.mediaSession.metadata = new MediaMetadata({
         title: displayTitle,
         artist: displaySubtitle,
         album: 'RADIO NEXO · En Vivo',
         artwork: [
           {
-            src: '/cover_default.webp',
-            sizes: '512x512',
-            type: 'image/webp',
+            src: artworkUrl || '/cover_default.webp',
+            sizes: isExternalArt ? '600x600' : '512x512',
+            type: isExternalArt ? 'image/jpeg' : 'image/webp',
           },
         ],
       });
@@ -439,7 +536,7 @@ export default function PublicPlayer({ onOpenRequestModal }: PublicPlayerProps) 
         }
       });
     } catch {}
-  }, [isPlaying, displayTitle, displaySubtitle]);
+  }, [isPlaying, displayTitle, displaySubtitle, artworkUrl]);
 
   // 100% Synchronous Play/Pause handler (iOS Safari user-gesture safe)
   const togglePlay = async () => {
@@ -511,11 +608,30 @@ export default function PublicPlayer({ onOpenRequestModal }: PublicPlayerProps) 
       title: displayTitle,
       subtitle: displaySubtitle,
       liveDjName,
+      artworkUrl,
     });
-  }, [isPlaying, isLoading, displayTitle, displaySubtitle, liveDjName]);
+  }, [isPlaying, isLoading, displayTitle, displaySubtitle, liveDjName, artworkUrl]);
+
+  const handleTogglePlayWithHaptic = () => {
+    hapticTap(16);
+    togglePlay();
+  };
 
   return (
     <div className="relative flex flex-col items-center justify-center w-full max-w-xl mx-auto px-4 py-1 sm:py-2 select-none">
+      {/* Dynamic Ambient Album Art Color Backdrop (Apple Music Style) */}
+      {artworkUrl !== '/cover_default.webp' && (
+        <div
+          className="fixed inset-0 pointer-events-none transition-opacity duration-1000 z-0 opacity-25"
+          style={{
+            backgroundImage: `url(${artworkUrl})`,
+            backgroundSize: 'cover',
+            backgroundPosition: 'center',
+            filter: 'blur(72px) saturate(160%)',
+            transform: 'scale(1.25)',
+          }}
+        />
+      )}
       {/* Floating Live Reactions Overlay */}
       <div className="pointer-events-none fixed sm:absolute inset-x-0 bottom-28 sm:bottom-16 h-56 overflow-hidden z-30">
         {floatingReactions.map((r) => (
@@ -613,10 +729,17 @@ export default function PublicPlayer({ onOpenRequestModal }: PublicPlayerProps) 
           }`}
         />
 
-        {/* Metallic Gold Bezel + Rotating Disc */}
+        {/* Live 44-Bar Golden Radial Audio Spectrum Canvas */}
+        <canvas
+          ref={spectrumCanvasRef}
+          className="absolute w-[256px] h-[256px] sm:w-[316px] sm:h-[316px] pointer-events-none transition-opacity duration-500"
+          style={{ opacity: isPlaying ? 1 : 0 }}
+        />
+
+        {/* Metallic Gold Bezel + Rotating Disc with Real HD Album Art */}
         <button
           type="button"
-          onClick={togglePlay}
+          onClick={handleTogglePlayWithHaptic}
           aria-label={isPlaying ? 'Pausar transmisión' : 'Reproducir en vivo'}
           className="relative w-48 h-48 sm:w-60 sm:h-60 rounded-full p-[3px] bg-gradient-to-tr from-[#9e7027] via-[#f5cd82] to-[#7c5318] shadow-[0_20px_60px_rgba(0,0,0,0.75),0_0_40px_rgba(229,180,95,0.22)] cursor-pointer active:scale-[0.98] transition-transform"
         >
@@ -626,9 +749,10 @@ export default function PublicPlayer({ onOpenRequestModal }: PublicPlayerProps) 
             }`}
           >
             <img
-              src="/cover_default.webp"
-              alt="Radio Nexo En Vivo"
-              className="w-full h-full object-cover object-center brightness-95 contrast-105"
+              src={artworkUrl}
+              onError={() => setArtworkUrl('/cover_default.webp')}
+              alt={displayTitle}
+              className="w-full h-full object-cover object-center brightness-95 contrast-105 transition-all duration-700"
             />
             {/* Specular Vinyl Groove Sheen */}
             <div className="absolute inset-0 rounded-full bg-[radial-gradient(circle_at_30%_25%,rgba(255,255,255,0.18),transparent_55%),radial-gradient(circle_at_center,transparent_58%,rgba(0,0,0,0.55)_100%)] pointer-events-none" />
@@ -682,7 +806,7 @@ export default function PublicPlayer({ onOpenRequestModal }: PublicPlayerProps) 
         {/* Centerpiece Tactile Play / Pause */}
         <button
           type="button"
-          onClick={togglePlay}
+          onClick={handleTogglePlayWithHaptic}
           aria-label={isPlaying ? 'Pausar transmisión' : 'Escuchar en vivo'}
           className={`w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-full flex items-center justify-center transition-all duration-300 active:scale-90 cursor-pointer ${
             isPlaying
@@ -769,8 +893,11 @@ export default function PublicPlayer({ onOpenRequestModal }: PublicPlayerProps) 
         {/* Sleep Timer Pill */}
         <button
           type="button"
-          onClick={handleCycleSleepTimer}
-          className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-full border text-[11px] font-semibold transition-all active:scale-95 cursor-pointer shrink-0 ${
+          onClick={() => {
+            hapticTap(10);
+            handleCycleSleepTimer();
+          }}
+          className={`inline-flex items-center gap-1 px-2.5 py-2 rounded-full border text-[11px] font-semibold transition-all active:scale-95 cursor-pointer shrink-0 ${
             sleepSecondsLeft !== null
               ? 'border-indigo-400/60 bg-indigo-500/20 text-indigo-200'
               : 'border-white/10 bg-white/[0.04] hover:bg-white/10 text-gray-300'
@@ -781,6 +908,34 @@ export default function PublicPlayer({ onOpenRequestModal }: PublicPlayerProps) 
           <Moon className={`w-3.5 h-3.5 ${sleepSecondsLeft !== null ? 'text-indigo-300' : 'text-[#e5b45f]'}`} />
           <span>{sleepSecondsLeft !== null ? formatSleepCountdown(sleepSecondsLeft) : 'Dormir'}</span>
         </button>
+
+        {/* Recent Tracks History Button */}
+        <button
+          type="button"
+          onClick={() => {
+            hapticTap(10);
+            setIsHistoryOpen(true);
+          }}
+          className="inline-flex items-center justify-center w-9 h-9 rounded-full border border-white/10 bg-white/[0.04] hover:bg-white/10 text-gray-300 hover:text-[#e5b45f] transition-all active:scale-90 cursor-pointer shrink-0"
+          title="Recién sonó (historial de canciones)"
+          aria-label="Recién sonó"
+        >
+          <History className="w-4 h-4" />
+        </button>
+
+        {/* Car Mode Button */}
+        <button
+          type="button"
+          onClick={() => {
+            hapticTap(14);
+            setIsCarMode(true);
+          }}
+          className="inline-flex items-center justify-center w-9 h-9 rounded-full border border-white/10 bg-white/[0.04] hover:bg-white/10 text-gray-300 hover:text-[#e5b45f] transition-all active:scale-90 cursor-pointer shrink-0"
+          title="Modo Carro (controles gigantes para conducir)"
+          aria-label="Modo Carro"
+        >
+          <Car className="w-4 h-4" />
+        </button>
       </div>
 
       {/* Interactive Live Reactions Dock */}
@@ -789,7 +944,10 @@ export default function PublicPlayer({ onOpenRequestModal }: PublicPlayerProps) 
           <button
             key={emoji}
             type="button"
-            onClick={() => reactionsBus.send(emoji)}
+            onClick={() => {
+              hapticTap(8);
+              reactionsBus.send(emoji);
+            }}
             className="w-9 h-9 rounded-full flex items-center justify-center text-base hover:bg-white/10 hover:scale-125 active:scale-90 transition-all cursor-pointer"
             title={`Enviar reacción ${emoji}`}
             aria-label={`Enviar reacción ${emoji}`}
@@ -798,6 +956,165 @@ export default function PublicPlayer({ onOpenRequestModal }: PublicPlayerProps) 
           </button>
         ))}
       </div>
+
+      {/* ========================================================= */}
+      {/* RECIÉN SONÓ (RECENT TRACKS SLIDE-UP SHEET) */}
+      {/* ========================================================= */}
+      {isHistoryOpen && (
+        <div className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-md p-0 sm:p-4 animate-in fade-in duration-200">
+          <div className="absolute inset-0" onClick={() => setIsHistoryOpen(false)} />
+          <div className="relative z-10 w-full max-w-md max-h-[80dvh] rounded-t-3xl sm:rounded-3xl glass-panel border border-white/10 shadow-2xl flex flex-col overflow-hidden pb-safe">
+            <div className="w-10 h-1 bg-white/20 rounded-full mx-auto mt-2.5 sm:hidden" />
+            <div className="flex items-center justify-between px-5 py-3.5 border-b border-white/[0.07]">
+              <div className="flex items-center gap-2">
+                <History className="w-4 h-4 text-[#e5b45f]" />
+                <h3 className="font-display text-sm font-bold text-white uppercase tracking-wider">
+                  Recién Sonó
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsHistoryOpen(false)}
+                className="p-1.5 rounded-full bg-white/5 hover:bg-white/10 text-gray-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-3.5 space-y-2">
+              {recentTracks.length === 0 ? (
+                <div className="py-10 text-center text-xs text-gray-400">
+                  Las canciones que vayan sonando en vivo aparecerán aquí automáticamente.
+                </div>
+              ) : (
+                recentTracks.map((trk, idx) => (
+                  <div
+                    key={trk.id}
+                    className="flex items-center gap-3 p-2.5 rounded-2xl bg-white/[0.04] border border-white/[0.06]"
+                  >
+                    <img
+                      src={trk.artworkUrl || '/cover_default.webp'}
+                      alt={trk.title}
+                      className="w-11 h-11 rounded-xl object-cover shrink-0 border border-white/10"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <p className="text-xs font-bold text-white truncate">
+                        {idx === 0 && (
+                          <span className="inline-block w-1.5 h-1.5 rounded-full bg-[#e5b45f] mr-1.5 align-middle" />
+                        )}
+                        {trk.title}
+                      </p>
+                      <p className="text-[11px] text-gray-400 truncate">{trk.artist}</p>
+                    </div>
+                    <a
+                      href={getSpotifySearchUrl(trk.title, trk.artist)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#1db954]/15 hover:bg-[#1db954]/25 border border-[#1db954]/35 text-[#4ade80] text-[10px] font-bold shrink-0 transition-colors"
+                      title="Buscar esta canción en Spotify"
+                    >
+                      <span>Spotify</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================= */}
+      {/* MODO CARRO (GIANT DRIVING-SAFE FULLSCREEN PLAYER) */}
+      {/* ========================================================= */}
+      {isCarMode && (
+        <div className="fixed inset-0 z-[90] bg-[#050608] flex flex-col justify-between p-6 pt-safe pb-safe animate-in fade-in duration-200">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#e5b45f]/15 border border-[#e5b45f]/40 text-[#e5b45f] text-xs font-extrabold uppercase tracking-wider">
+              <Car className="w-4 h-4" />
+              <span>Modo Carro · Radio Nexo</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                hapticTap(10);
+                setIsCarMode(false);
+              }}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/10 text-white text-xs font-bold active:scale-95 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+              <span>Salir</span>
+            </button>
+          </div>
+
+          <div className="flex flex-col items-center text-center gap-5 my-auto px-2">
+            <div className="w-36 h-36 rounded-3xl overflow-hidden border-2 border-[#e5b45f]/50 shadow-2xl shadow-[#e5b45f]/20">
+              <img
+                src={artworkUrl}
+                alt={displayTitle}
+                className="w-full h-full object-cover"
+              />
+            </div>
+
+            <div className="w-full max-w-md">
+              <p className="text-xs font-extrabold uppercase tracking-[0.2em] text-rose-400 mb-1">
+                {liveDjName ? `🔴 AL AIRE · 🎧 ${liveDjName}` : '🔴 EN VIVO · SEÑAL HD'}
+              </p>
+              <h2 className="font-display text-3xl sm:text-4xl font-bold text-white leading-tight line-clamp-2">
+                {displayTitle}
+              </h2>
+              <p className="text-base text-[#e5b45f] font-semibold mt-1.5 truncate">
+                {displaySubtitle}
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleTogglePlayWithHaptic}
+              className="w-32 h-32 rounded-full bg-gradient-to-tr from-[#d9a149] via-[#f5cd82] to-[#e5b45f] text-black flex items-center justify-center shadow-[0_0_50px_rgba(229,180,95,0.5)] active:scale-90 transition-transform cursor-pointer mt-2"
+              aria-label={isPlaying ? 'Pausar' : 'Reproducir'}
+            >
+              {isLoading ? (
+                <div className="w-12 h-12 border-4 border-black border-t-transparent rounded-full animate-spin" />
+              ) : isPlaying ? (
+                <Pause className="w-14 h-14 fill-current" />
+              ) : (
+                <Play className="w-14 h-14 fill-current ml-2" />
+              )}
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 max-w-md w-full mx-auto">
+            <button
+              type="button"
+              onClick={() => {
+                hapticTap(12);
+                setIsCarMode(false);
+                onOpenRequestModal();
+              }}
+              className="py-4 rounded-2xl glass-panel-gold text-[#e5b45f] font-bold text-sm flex items-center justify-center gap-2 active:scale-95 cursor-pointer"
+            >
+              <Music2 className="w-5 h-5" />
+              <span>Pedir Canción</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                hapticTap(12);
+                handleToggleMute();
+              }}
+              className={`py-4 rounded-2xl border font-bold text-sm flex items-center justify-center gap-2 active:scale-95 cursor-pointer ${
+                isMuted
+                  ? 'bg-rose-500/20 border-rose-500/50 text-rose-300'
+                  : 'glass-panel text-white'
+              }`}
+            >
+              {isMuted ? <VolumeX className="w-5 h-5" /> : <Volume2 className="w-5 h-5 text-[#e5b45f]" />}
+              <span>{isMuted ? 'Silenciado' : 'Sonido ON'}</span>
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
