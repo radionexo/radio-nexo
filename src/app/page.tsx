@@ -264,7 +264,7 @@ export default function NexoRadioPublicPage() {
           {/* ========================================================= */}
           {mobileTab === 'chat' && (
             <section className="lg:hidden flex-1 flex flex-col min-h-0 overflow-hidden bg-[#06080c]/95">
-              <LiveChatView />
+              <LiveChatView hideHeader />
             </section>
           )}
 

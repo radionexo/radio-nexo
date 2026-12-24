@@ -392,10 +392,10 @@ export function LiveChatView({ isDj = false, onClose, hideHeader = false }: Live
               <button
                 type="button"
                 onClick={() => soundEffects.toggle()}
-                className={`p-1 rounded-md hover:bg-white/5 transition-colors ${
+                className={`hidden sm:inline-flex p-1 rounded-md hover:bg-white/5 transition-colors ${
                   soundEnabled ? 'text-emerald-400' : 'text-gray-500'
                 }`}
-                title={soundEnabled ? 'Silenciar avisos del chat' : 'Activar avisos del chat'}
+                title={soundEnabled ? 'Silenciar sonidos del chat' : 'Activar sonidos del chat'}
               >
                 {soundEnabled ? <Bell className="w-3.5 h-3.5" /> : <BellOff className="w-3.5 h-3.5" />}
               </button>
@@ -669,8 +669,8 @@ export function LiveChatView({ isDj = false, onClose, hideHeader = false }: Live
         </div>
       )}
 
-      {/* Quick Emojis */}
-      <div className="px-3 py-1.5 border-t border-white/5 bg-white/[0.02] flex items-center gap-1 overflow-x-auto scrollbar-none shrink-0">
+      {/* Quick Emojis (Desktop only — mobile has native emoji keyboard + stickers) */}
+      <div className="hidden sm:flex px-3 py-1.5 border-t border-white/5 bg-white/[0.02] items-center gap-1 overflow-x-auto scrollbar-none shrink-0">
         <span className="text-[10px] text-gray-500 mr-1 flex items-center gap-1 shrink-0">
           <Smile className="w-3 h-3" /> Emojis:
         </span>
