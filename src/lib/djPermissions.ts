@@ -4,6 +4,8 @@ export interface RadioPermissions {
   nexo: boolean;
   exodus: boolean;
   orion: boolean;
+  name?: string;
+  lastSeen?: string;
 }
 
 export interface DjPermissionsConfig {
@@ -112,6 +114,8 @@ export async function fetchDjPermissionsConfig(): Promise<DjPermissionsConfig> {
           nexo: val.nexo !== false,
           exodus: Boolean(val.exodus),
           orion: Boolean(val.orion),
+          ...(val.name ? { name: String(val.name).slice(0, 40) } : {}),
+          ...(val.lastSeen ? { lastSeen: String(val.lastSeen) } : {}),
         };
       }
     }
@@ -135,6 +139,8 @@ export async function saveDjPermissionsConfig(config: DjPermissionsConfig): Prom
         nexo: Boolean(v.nexo),
         exodus: Boolean(v.exodus),
         orion: Boolean(v.orion),
+        ...(v.name ? { name: String(v.name).slice(0, 40) } : {}),
+        ...(v.lastSeen ? { lastSeen: String(v.lastSeen) } : {}),
       };
     }
     const payload: DjPermissionsConfig = {
@@ -154,4 +160,18 @@ export async function saveDjPermissionsConfig(config: DjPermissionsConfig): Prom
   } catch {
     return false;
   }
+}
+
+// Auto-register any DJ who signs in so they appear automatically in /studio -> Permisos
+export async function registerDjSeen(email: string, name?: string): Promise<void> {
+  const norm = normalizeEmail(email);
+  if (!norm || !norm.includes('@')) return;
+  const cfg = await fetchDjPermissionsConfig();
+  if (isAdminEmail(norm, cfg)) return;
+  const existing = cfg.users[norm];
+  const nowIso = new Date().toISOString();
+  cfg.users[norm] = existing
+    ? { ...existing, name: name || existing.name, lastSeen: nowIso }
+    : { ...DEFAULT_GUEST_PERMS, name: name || norm.split('@')[0], lastSeen: nowIso };
+  await saveDjPermissionsConfig(cfg);
 }

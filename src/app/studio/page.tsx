@@ -26,6 +26,7 @@ import {
   fetchDjPermissionsConfig,
   saveDjPermissionsConfig,
   resolveUserRadioPermissions,
+  registerDjSeen,
   DEFAULT_GUEST_PERMS,
   normalizeEmail,
   DjPermissionsConfig,
@@ -168,7 +169,7 @@ const SOUNDBOARD_EFFECTS: {
   { id: 'jingle', label: 'Jingle Nexo', emoji: '✨', keyHint: '6' },
 ];
 
-type ConsoleTab = 'mixer' | 'push' | 'signal';
+type ConsoleTab = 'mixer' | 'push' | 'signal' | 'permissions';
 
 export default function StudioDashboardPage() {
   const [stationState, setStationState] = useState<StationState>(radioStore.getStationState());
@@ -268,12 +269,24 @@ export default function StudioDashboardPage() {
       setPermConfig(cfg);
       setIsPermAdmin(resolved.isAdmin);
       setUserPerms(resolved.permissions);
+      if (email && !resolved.isAdmin) {
+        registerDjSeen(email).catch(() => {});
+      }
     };
     loadPermissions();
     return () => {
       mounted = false;
     };
   }, []);
+
+  const handleRefreshPerms = async () => {
+    setSavingPerms(true);
+    const cfg = await fetchDjPermissionsConfig();
+    setPermConfig(cfg);
+    setSavingPerms(false);
+    setPermToast('Lista actualizada desde Supabase');
+    setTimeout(() => setPermToast(''), 2000);
+  };
 
   const persistPermissions = async (nextConfig: DjPermissionsConfig, label: string) => {
     setSavingPerms(true);
@@ -845,9 +858,20 @@ export default function StudioDashboardPage() {
                   Destinos de Transmisión (Multi-Simulcast)
                 </span>
               </div>
-              <span className="text-[10px] text-gray-400">
-                Activa 1, 2 o las 3 radios a la vez
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="text-[10px] text-gray-400">
+                  Activa 1, 2 o las 3 radios a la vez
+                </span>
+                {isPermAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('permissions')}
+                    className="px-2 py-0.5 rounded-lg bg-[#e5b45f]/15 hover:bg-[#e5b45f]/25 border border-[#e5b45f]/40 text-[10px] font-bold text-[#e5b45f] cursor-pointer transition-colors"
+                  >
+                    🔐 Permisos
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -1028,6 +1052,21 @@ export default function StudioDashboardPage() {
                 <Activity className="w-3.5 h-3.5" />
                 <span>Señal & Antena</span>
               </button>
+
+              {isPermAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('permissions')}
+                  className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                    activeTab === 'permissions'
+                      ? 'bg-[#e5b45f] text-black shadow-md shadow-[#e5b45f]/20'
+                      : 'text-gray-400 hover:text-white hover:bg-white/5'
+                  }`}
+                >
+                  <span>🔐</span>
+                  <span>Permisos</span>
+                </button>
+              )}
             </div>
 
             {/* Tab 1: Side-by-Side Mixer + Soundboard FX */}
@@ -1187,103 +1226,131 @@ export default function StudioDashboardPage() {
                     </p>
                   </div>
                 </div>
+              </div>
+            )}
 
-                {/* Admin-Only DJ Radio Permissions Manager (synced with Supabase & DJ NEXO app) */}
-                {isPermAdmin && (
-                  <div className="sm:col-span-2 mt-1 p-3.5 rounded-xl bg-black/30 border border-[#e5b45f]/25 space-y-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-[#e5b45f]">
-                        🔐 Permisos de Radios por Locutor (Supabase)
-                      </span>
-                      {permToast && (
-                        <span className="text-[10px] font-semibold text-emerald-400">{permToast}</span>
-                      )}
-                    </div>
-                    <p className="text-[11px] text-gray-400 leading-snug">
-                      Por defecto, cualquier locutor invitado <strong className="text-white">solo puede transmitir en Radio Nexo</strong>. Agrega su correo aquí si deseas darle permiso en {bridgeStatus.externalRadioName} o {bridgeStatus.external2RadioName}.
+            {/* Tab 4: Admin Radio Permissions per DJ (synced with Supabase & DJ NEXO) */}
+            {activeTab === 'permissions' && isPermAdmin && (
+              <div className="p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-bold text-[#e5b45f]">
+                      🔐 Permisos de Transmisión por Locutor
                     </p>
-
-                    <form onSubmit={handleAddPermUser} className="flex gap-2">
-                      <input
-                        type="email"
-                        value={newPermEmail}
-                        onChange={(e) => setNewPermEmail(e.target.value)}
-                        placeholder="correo.locutor@gmail.com"
-                        required
-                        className="flex-1 min-w-0 bg-black/50 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-[#e5b45f]"
-                      />
-                      <button
-                        type="submit"
-                        disabled={savingPerms}
-                        className="px-3 py-1.5 rounded-lg bg-[#e5b45f] hover:bg-[#f3c87a] text-black text-xs font-bold cursor-pointer disabled:opacity-50"
-                      >
-                        + Agregar
-                      </button>
-                    </form>
-
-                    {Object.keys(permConfig.users).length > 0 && (
-                      <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
-                        {Object.entries(permConfig.users).map(([email, perms]) => (
-                          <div
-                            key={email}
-                            className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white/5 border border-white/5"
-                          >
-                            <span className="text-[11px] font-semibold text-gray-200 truncate max-w-[180px]" title={email}>
-                              {email}
-                            </span>
-                            <div className="flex items-center gap-1">
-                              <button
-                                type="button"
-                                disabled={savingPerms}
-                                onClick={() => handleToggleUserPerm(email, 'nexo')}
-                                className={`px-2 py-0.5 rounded text-[10px] font-bold border cursor-pointer ${
-                                  perms.nexo
-                                    ? 'bg-[#e5b45f]/20 text-[#e5b45f] border-[#e5b45f]/50'
-                                    : 'bg-white/5 text-gray-500 border-white/10'
-                                }`}
-                              >
-                                Nexo
-                              </button>
-                              <button
-                                type="button"
-                                disabled={savingPerms}
-                                onClick={() => handleToggleUserPerm(email, 'exodus')}
-                                className={`px-2 py-0.5 rounded text-[10px] font-bold border cursor-pointer ${
-                                  perms.exodus
-                                    ? 'bg-sky-500/20 text-sky-300 border-sky-400/50'
-                                    : 'bg-white/5 text-gray-500 border-white/10'
-                                }`}
-                              >
-                                Exodus
-                              </button>
-                              <button
-                                type="button"
-                                disabled={savingPerms}
-                                onClick={() => handleToggleUserPerm(email, 'orion')}
-                                className={`px-2 py-0.5 rounded text-[10px] font-bold border cursor-pointer ${
-                                  perms.orion
-                                    ? 'bg-violet-500/20 text-violet-300 border-violet-400/50'
-                                    : 'bg-white/5 text-gray-500 border-white/10'
-                                }`}
-                              >
-                                Orion
-                              </button>
-                              <button
-                                type="button"
-                                disabled={savingPerms}
-                                onClick={() => handleDeletePermUser(email)}
-                                title="Quitar regla personalizada (vuelve a solo Radio Nexo)"
-                                className="px-1.5 py-0.5 rounded text-[10px] text-rose-400 hover:bg-rose-500/20 cursor-pointer"
-                              >
-                                ✕
-                              </button>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
+                    <p className="text-[11px] text-gray-400 mt-0.5">
+                      Cualquier locutor nuevo solo puede transmitir en <strong className="text-white">Radio Nexo</strong>. Activa o bloquea aquí dónde puede transmitir cada cuenta.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {permToast && (
+                      <span className="text-[11px] font-semibold text-emerald-400">{permToast}</span>
                     )}
+                    <button
+                      type="button"
+                      onClick={handleRefreshPerms}
+                      disabled={savingPerms}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-semibold text-gray-200 cursor-pointer disabled:opacity-50"
+                    >
+                      <RefreshCw className={`w-3 h-3 ${savingPerms ? 'animate-spin' : ''}`} />
+                      Actualizar
+                    </button>
+                  </div>
+                </div>
+
+                {/* Add DJ email form */}
+                <form onSubmit={handleAddPermUser} className="flex gap-2">
+                  <input
+                    type="email"
+                    value={newPermEmail}
+                    onChange={(e) => setNewPermEmail(e.target.value)}
+                    placeholder="Agregar correo de locutor (ej: dj@gmail.com)"
+                    required
+                    className="flex-1 min-w-0 bg-black/50 border border-white/10 rounded-xl px-3 py-2 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-[#e5b45f]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={savingPerms}
+                    className="px-4 py-2 rounded-xl bg-[#e5b45f] hover:bg-[#f3c87a] text-black text-xs font-bold cursor-pointer disabled:opacity-50"
+                  >
+                    + Agregar
+                  </button>
+                </form>
+
+                {/* Registered / Configured DJs List */}
+                {Object.keys(permConfig.users).length === 0 ? (
+                  <div className="p-4 rounded-xl bg-black/25 border border-white/5 text-center text-xs text-gray-400">
+                    Aún no hay locutores invitados registrados. Aparecerán aquí automáticamente apenas inicien sesión en <strong>DJ NEXO</strong> o <strong>/studio</strong>, o agrégalos arriba con su correo.
+                  </div>
+                ) : (
+                  <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                    {Object.entries(permConfig.users).map(([email, perms]) => (
+                      <div
+                        key={email}
+                        className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white/5 border border-white/10"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-white truncate max-w-[210px]" title={email}>
+                            {perms.name ? `🎧 ${perms.name}` : email}
+                          </p>
+                          {perms.name && (
+                            <p className="text-[10px] text-gray-400 truncate max-w-[210px]">{email}</p>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={savingPerms}
+                            onClick={() => handleToggleUserPerm(email, 'nexo')}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all cursor-pointer ${
+                              perms.nexo
+                                ? 'bg-[#e5b45f] text-black border-[#f3c87a]'
+                                : 'bg-black/40 text-gray-500 border-white/10 hover:text-gray-300'
+                            }`}
+                          >
+                            {perms.nexo ? '✓' : '🔒'} Nexo
+                          </button>
+                          <button
+                            type="button"
+                            disabled={savingPerms}
+                            onClick={() => handleToggleUserPerm(email, 'exodus')}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all cursor-pointer ${
+                              perms.exodus
+                                ? 'bg-sky-500 text-white border-sky-400'
+                                : 'bg-black/40 text-gray-500 border-white/10 hover:text-gray-300'
+                            }`}
+                          >
+                            {perms.exodus ? '✓' : '🔒'} Exodus
+                          </button>
+                          <button
+                            type="button"
+                            disabled={savingPerms}
+                            onClick={() => handleToggleUserPerm(email, 'orion')}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all cursor-pointer ${
+                              perms.orion
+                                ? 'bg-violet-500 text-white border-violet-400'
+                                : 'bg-black/40 text-gray-500 border-white/10 hover:text-gray-300'
+                            }`}
+                          >
+                            {perms.orion ? '✓' : '🔒'} Orion
+                          </button>
+                          <button
+                            type="button"
+                            disabled={savingPerms}
+                            onClick={() => handleDeletePermUser(email)}
+                            title="Quitar de la lista (vuelve a solo Radio Nexo)"
+                            className="px-2 py-1 rounded-lg text-xs text-rose-400 hover:bg-rose-500/20 cursor-pointer"
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 )}
+
+                <div className="pt-1 text-[10px] text-gray-500">
+                  👑 Administradores (acceso total a todas las radios): {(permConfig.admins || []).join(', ')}
+                </div>
               </div>
             )}
           </div>

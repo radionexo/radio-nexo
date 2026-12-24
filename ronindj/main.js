@@ -434,6 +434,34 @@ async function getRadioPermissions(dj) {
   if (normEmail && admins.has(normEmail)) {
     return { ok: true, isAdmin: true, permissions: { nexo: true, exodus: true, orion: true } };
   }
+
+  // Auto-register guest DJs in Supabase permissions directory so admin sees them immediately in /studio -> Permisos
+  if (normEmail && normEmail.includes('@') && !users[normEmail]) {
+    const seededPerms = Array.isArray(dj?.allowedRadios)
+      ? {
+          nexo: dj.allowedRadios.map((r) => String(r).toLowerCase()).includes('nexo'),
+          exodus: dj.allowedRadios.map((r) => String(r).toLowerCase()).includes('exodus'),
+          orion: dj.allowedRadios.map((r) => String(r).toLowerCase()).includes('orion'),
+        }
+      : { nexo: true, exodus: false, orion: false };
+    users[normEmail] = {
+      ...seededPerms,
+      name: String(dj?.name || normEmail.split('@')[0]).slice(0, 40),
+      lastSeen: new Date().toISOString(),
+    };
+    supabaseRequest(
+      'POST',
+      '/rest/v1/playlists?on_conflict=id',
+      {
+        id: PERMISSIONS_ROW_ID,
+        name: '__NEXO_DJ_PERMISSIONS__',
+        description: JSON.stringify({ admins: Array.from(admins), users }),
+      },
+      { Prefer: 'resolution=merge-duplicates,return=minimal' }
+    ).catch(() => {});
+    return { ok: true, isAdmin: false, permissions: seededPerms };
+  }
+
   if (normEmail && users[normEmail]) {
     return { ok: true, isAdmin: false, permissions: users[normEmail] };
   }
