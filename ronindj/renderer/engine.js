@@ -787,10 +787,21 @@ class RoninDJEngine {
     if (!this.micGain) {
       this.micGain = this.ctx.createGain();
       this.micGain.gain.value = 0;
+
+      // Broadcast vocal compressor/limiter (allows up to 400% preamp boost for quiet mics without clipping!)
+      this.micCompressor = this.ctx.createDynamicsCompressor();
+      this.micCompressor.threshold.value = -10;
+      this.micCompressor.knee.value = 12;
+      this.micCompressor.ratio.value = 8;
+      this.micCompressor.attack.value = 0.003;
+      this.micCompressor.release.value = 0.12;
+
       this.micAnalyser = this.ctx.createAnalyser();
       this.micAnalyser.fftSize = 256;
       this.micVuData = new Uint8Array(this.micAnalyser.frequencyBinCount);
-      this.micGain.connect(this.micAnalyser);
+
+      this.micGain.connect(this.micCompressor);
+      this.micCompressor.connect(this.micAnalyser);
       // Send mic directly to Master Compressor (bypasses musicBus so ducking doesn't lower voice!)
       this.micAnalyser.connect(this.masterCompressor);
     }
@@ -841,7 +852,7 @@ class RoninDJEngine {
   }
 
   setMicVolume(val) {
-    this.micVolume = Math.max(0, Math.min(1.5, val));
+    this.micVolume = Math.max(0, Math.min(4.0, val));
     if (this.micActive && this.micGain) {
       this.micGain.gain.setTargetAtTime(this.micVolume, this.ctx.currentTime, 0.02);
     }

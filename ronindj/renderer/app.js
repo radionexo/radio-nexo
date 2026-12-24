@@ -935,8 +935,19 @@
   document.getElementById('btn-talkover').addEventListener('click', () => {
     engine.setTalkover(!engine.talkoverActive, selectedMicId);
   });
-  document.getElementById('vol-mic').addEventListener('input', (e) => {
-    engine.setMicVolume(parseFloat(e.target.value));
+  const volMicEl = document.getElementById('vol-mic');
+  const volMicValEl = document.getElementById('vol-mic-val');
+  const savedMicVol = parseFloat(localStorage.getItem('ronindj_mic_vol') || '1.5');
+  const initialMicVol = Number.isFinite(savedMicVol) ? Math.max(0, Math.min(4, savedMicVol)) : 1.5;
+  volMicEl.value = String(initialMicVol);
+  engine.setMicVolume(initialMicVol);
+  if (volMicValEl) volMicValEl.textContent = `${Math.round(initialMicVol * 100)}%`;
+
+  volMicEl.addEventListener('input', (e) => {
+    const v = parseFloat(e.target.value);
+    engine.setMicVolume(v);
+    localStorage.setItem('ronindj_mic_vol', String(v));
+    if (volMicValEl) volMicValEl.textContent = `${Math.round(v * 100)}%`;
   });
   engine.on('micState', ({ active, talkover }) => {
     document.getElementById('btn-mic').classList.toggle('active', active);
