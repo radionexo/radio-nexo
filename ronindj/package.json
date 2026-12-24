@@ -1,6 +1,6 @@
 {
   "name": "ronindj",
-  "version": "1.0.0",
+  "version": "1.4.0",
   "description": "DJ NEXO — Consola DJ Profesional exclusiva para Radio Nexo",
   "main": "main.js",
   "scripts": {
@@ -41,7 +41,7 @@
       "identity": null
     },
     "dmg": {
-      "artifactName": "DJ-NEXO-Mac-${arch}.${ext}"
+      "artifactName": "DJ-NEXO-v${version}-Mac-${arch}.${ext}"
     },
     "win": {
       "icon": "renderer/logo-djnexo.ico",
@@ -51,7 +51,7 @@
           "arch": ["x64"]
         }
       ],
-      "artifactName": "DJ-NEXO-Windows-Setup.${ext}"
+      "artifactName": "DJ-NEXO-v${version}-Windows-Setup.${ext}"
     },
     "nsis": {
       "oneClick": false,
