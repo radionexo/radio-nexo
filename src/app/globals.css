@@ -41,12 +41,7 @@
   padding-top: max(env(safe-area-inset-top, 0px), 0px);
 }
 .pb-safe {
-  padding-bottom: max(calc(env(safe-area-inset-bottom, 0px) * 0.45), 10px);
-}
-.h-dvh-app {
-  height: 100vh;
-  height: 100dvh;
-  min-height: -webkit-fill-available;
+  padding-bottom: max(env(safe-area-inset-bottom, 0px), 10px);
 }
 
 /* Custom Scrollbars */

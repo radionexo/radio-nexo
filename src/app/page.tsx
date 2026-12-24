@@ -83,7 +83,7 @@ export default function NexoRadioPublicPage() {
   const whatsappChannelUrl = 'https://whatsapp.com/channel/0029VbE8iyG6BIEmBpfKPK0g';
 
   return (
-    <div className="relative h-dvh-app bg-[#050608] text-[#f4f5f7] flex flex-col font-sans overflow-hidden">
+    <div className="fixed inset-0 bg-[#050608] text-[#f4f5f7] flex flex-col font-sans overflow-hidden">
       {/* Native Launch Splash Screen */}
       <AppSplashScreen />
 
@@ -297,7 +297,7 @@ export default function NexoRadioPublicPage() {
           <main
             className={`${
               mobileTab === 'home' ? 'flex' : 'hidden lg:flex'
-            } flex-1 flex-col justify-between px-3 pt-2 pb-24 sm:p-5 lg:p-6 lg:pb-6 overflow-y-auto`}
+            } flex-1 flex-col justify-between px-3 py-2 sm:p-5 lg:p-6 overflow-y-auto`}
           >
             {/* Desktop Top Tagline & Current Show Pill (cleanly hidden on mobile so player fills screen) */}
             <div className="hidden lg:flex items-center justify-between gap-3 mb-2 shrink-0">
@@ -398,19 +398,19 @@ export default function NexoRadioPublicPage() {
           {/* MOBILE NATIVE FULL-SCREEN TABS (CHAT / SHOWS / COMUNIDAD) */}
           {/* ========================================================= */}
           {mobileTab === 'chat' && (
-            <section className="lg:hidden flex-1 flex flex-col min-h-0 overflow-hidden bg-[#06080c]/95 pb-[134px]">
+            <section className="lg:hidden flex-1 flex flex-col min-h-0 overflow-hidden bg-[#06080c]/95">
               <LiveChatView />
             </section>
           )}
 
           {mobileTab === 'schedule' && (
-            <section className="lg:hidden flex-1 flex flex-col min-h-0 overflow-hidden bg-[#06080c]/95 pb-[134px]">
+            <section className="lg:hidden flex-1 flex flex-col min-h-0 overflow-hidden bg-[#06080c]/95">
               <ScheduleView />
             </section>
           )}
 
           {mobileTab === 'community' && (
-            <section className="lg:hidden flex-1 flex flex-col min-h-0 overflow-y-auto px-4 pt-5 pb-40 space-y-4 bg-[#06080c]/90">
+            <section className="lg:hidden flex-1 flex flex-col min-h-0 overflow-y-auto px-4 py-5 space-y-4 bg-[#06080c]/90">
               <div>
                 <p className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-[#e5b45f]">
                   Radio Nexo · Comunidad
@@ -595,13 +595,13 @@ export default function NexoRadioPublicPage() {
       </div>
 
       {/* ========================================================= */}
-      {/* MOBILE PERSISTENT FLOATING MINI-PLAYER (PINNED ABOVE BOTTOM BAR) */}
+      {/* MOBILE PERSISTENT FLOATING MINI-PLAYER (DOCKED ABOVE BOTTOM BAR) */}
       {/* ========================================================= */}
       {mobileTab !== 'home' && (
-        <div className="lg:hidden fixed bottom-[64px] inset-x-0 px-3 pb-2 z-40 pointer-events-none">
+        <div className="lg:hidden shrink-0 px-3 py-2 z-30 bg-[#050608]/95">
           <div
             onClick={() => setMobileTab('home')}
-            className="pointer-events-auto flex items-center gap-3 px-3 py-2 rounded-2xl glass-panel border border-[#e5b45f]/30 shadow-2xl shadow-black/80 active:scale-[0.99] transition-transform cursor-pointer"
+            className="flex items-center gap-3 px-3 py-2 rounded-2xl glass-panel border border-[#e5b45f]/30 shadow-2xl shadow-black/80 active:scale-[0.99] transition-transform cursor-pointer"
           >
             <div className="relative w-10 h-10 rounded-full p-[1.5px] bg-gradient-to-tr from-[#b9832d] to-[#f5cd82] shrink-0">
               <img
@@ -649,10 +649,10 @@ export default function NexoRadioPublicPage() {
       )}
 
       {/* ========================================================= */}
-      {/* NATIVE MOBILE BOTTOM TAB BAR (FIXED TO VIEWPORT BOTTOM) */}
+      {/* NATIVE MOBILE BOTTOM TAB BAR (FULL EDGE-TO-EDGE BOTTOM) */}
       {/* ========================================================= */}
-      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-50 bg-[#090b10]/85 backdrop-blur-2xl border-t border-white/[0.09] pb-safe shadow-[0_-8px_30px_rgba(0,0,0,0.65)]">
-        <div className="grid grid-cols-4 items-center px-2 pt-2 pb-0.5">
+      <nav className="lg:hidden shrink-0 z-40 bg-[#090b10]/90 backdrop-blur-2xl border-t border-white/[0.09] pb-safe shadow-[0_-8px_30px_rgba(0,0,0,0.65)]">
+        <div className="grid grid-cols-4 items-center px-2 pt-2 pb-1">
           <button
             type="button"
             onClick={() => {
