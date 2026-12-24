@@ -943,22 +943,40 @@
     document.getElementById('btn-talkover').classList.toggle('talk-active', talkover);
   });
 
-  // PC / Discord & Spotify System Audio Capture (for guests in Discord voice channel or live Spotify)
+  // Discord & Spotify System Audio Capture (mutually exclusive clean modes)
   const btnPcAudio = document.getElementById('btn-pc-audio');
   const btnSpotify = document.getElementById('btn-spotify');
   const pcAudioBadge = document.getElementById('pc-audio-badge');
   const volPcAudio = document.getElementById('vol-pc-audio');
 
-  let spotifyModeActive = false;
+  let activeAudioMode = null; // null | 'discord' | 'spotify'
   let spotifyPollTimer = null;
   let lastSpotifyTrackKey = '';
-  let pcOpenedBySpotify = false;
+
+  function renderExternalAudioUI() {
+    const isDiscord = activeAudioMode === 'discord' && engine.pcAudioActive;
+    const isSpotify = activeAudioMode === 'spotify' && engine.pcAudioActive;
+    if (btnPcAudio) btnPcAudio.classList.toggle('pc-active', isDiscord);
+    if (btnSpotify) btnSpotify.classList.toggle('spotify-active', isSpotify);
+    if (pcAudioBadge) {
+      if (isSpotify) {
+        pcAudioBadge.textContent = 'SPOTIFY';
+        pcAudioBadge.style.color = '#4ade80';
+      } else if (isDiscord) {
+        pcAudioBadge.textContent = 'DISCORD';
+        pcAudioBadge.style.color = '#818cf8';
+      } else {
+        pcAudioBadge.textContent = 'OFF';
+        pcAudioBadge.style.color = 'var(--muted)';
+      }
+    }
+  }
 
   async function pollSpotifyNowPlaying(isFirst = false) {
-    if (!spotifyModeActive) return;
+    if (activeAudioMode !== 'spotify') return;
     try {
       const info = await api.getSpotifyNowPlaying();
-      if (!spotifyModeActive) return;
+      if (activeAudioMode !== 'spotify') return;
       if (info?.playing && info.title) {
         const key = `${info.artist || ''}:::${info.title}`;
         if (key !== lastSpotifyTrackKey) {
@@ -977,28 +995,19 @@
     } catch {}
   }
 
-  function stopSpotifyMode(alsoStopPc = false) {
-    spotifyModeActive = false;
+  function clearSpotifyPoller() {
     lastSpotifyTrackKey = '';
     clearInterval(spotifyPollTimer);
     spotifyPollTimer = null;
-    if (btnSpotify) btnSpotify.classList.remove('spotify-active');
-    if (alsoStopPc && pcOpenedBySpotify && engine.pcAudioActive) {
-      pcOpenedBySpotify = false;
-      engine.stopPcAudio();
-    } else {
-      pcOpenedBySpotify = false;
-    }
-    if (pcAudioBadge) {
-      pcAudioBadge.textContent = engine.pcAudioActive ? 'AL AIRE' : 'OFF';
-      pcAudioBadge.style.color = engine.pcAudioActive ? '#818cf8' : 'var(--muted)';
-    }
   }
 
   if (btnSpotify) {
     btnSpotify.addEventListener('click', async () => {
-      if (spotifyModeActive) {
-        stopSpotifyMode(true);
+      if (activeAudioMode === 'spotify') {
+        activeAudioMode = null;
+        clearSpotifyPoller();
+        if (engine.pcAudioActive) engine.stopPcAudio();
+        renderExternalAudioUI();
         showToast('🟢 Modo Spotify desconectado');
         return;
       }
@@ -1006,16 +1015,11 @@
       if (!engine.pcAudioActive) {
         const ok = await engine.togglePcAudio();
         if (!ok) return;
-        pcOpenedBySpotify = true;
       }
 
-      spotifyModeActive = true;
+      activeAudioMode = 'spotify';
       lastSpotifyTrackKey = '';
-      btnSpotify.classList.add('spotify-active');
-      if (pcAudioBadge) {
-        pcAudioBadge.textContent = 'SPOTIFY';
-        pcAudioBadge.style.color = '#4ade80';
-      }
+      renderExternalAudioUI();
       await pollSpotifyNowPlaying(true);
       clearInterval(spotifyPollTimer);
       spotifyPollTimer = setInterval(() => pollSpotifyNowPlaying(false), 3500);
@@ -1023,25 +1027,38 @@
   }
 
   if (btnPcAudio) {
-    btnPcAudio.addEventListener('click', () => engine.togglePcAudio());
+    btnPcAudio.addEventListener('click', async () => {
+      if (activeAudioMode === 'discord') {
+        activeAudioMode = null;
+        clearSpotifyPoller();
+        if (engine.pcAudioActive) engine.stopPcAudio();
+        renderExternalAudioUI();
+        showToast('🎧 Modo Discord desconectado');
+        return;
+      }
+
+      clearSpotifyPoller();
+      if (!engine.pcAudioActive) {
+        const ok = await engine.togglePcAudio();
+        if (!ok) return;
+      }
+
+      activeAudioMode = 'discord';
+      renderExternalAudioUI();
+      showToast('🎧 Discord AL AIRE (sin eco) — invitados en cabina activos');
+    });
   }
+
   if (volPcAudio) {
     volPcAudio.addEventListener('input', (e) => engine.setPcAudioVolume(parseFloat(e.target.value)));
   }
+
   engine.on('pcAudioState', ({ active }) => {
-    if (btnPcAudio) btnPcAudio.classList.toggle('pc-active', active);
-    if (!active && spotifyModeActive) {
-      stopSpotifyMode(false);
+    if (!active) {
+      activeAudioMode = null;
+      clearSpotifyPoller();
     }
-    if (pcAudioBadge) {
-      if (spotifyModeActive && active) {
-        pcAudioBadge.textContent = 'SPOTIFY';
-        pcAudioBadge.style.color = '#4ade80';
-      } else {
-        pcAudioBadge.textContent = active ? 'AL AIRE' : 'OFF';
-        pcAudioBadge.style.color = active ? '#818cf8' : 'var(--muted)';
-      }
-    }
+    renderExternalAudioUI();
   });
 
   // =========================================================================
