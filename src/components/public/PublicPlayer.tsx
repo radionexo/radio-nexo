@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { Play, Pause, Volume2, Volume1, VolumeX, Music2, Share2, Check, Sparkles, Moon, History, Car, X, ExternalLink } from 'lucide-react';
 import { radioStore } from '@/lib/radioStore';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
@@ -664,38 +665,38 @@ export default function PublicPlayer({ onOpenRequestModal }: PublicPlayerProps) 
         </div>
       )}
 
-      {/* Top Live Status Badge + Animated Equalizer */}
+      {/* Top Live Status Badge + Animated Equalizer (Elevated with Emerald Live Glow) */}
       <div
-        className={`mb-3 sm:mb-5 inline-flex items-center gap-2.5 px-4 py-1.5 rounded-full border backdrop-blur-xl transition-all z-10 ${
+        className={`mb-7 sm:mb-8 inline-flex items-center gap-2.5 px-4 py-1.5 rounded-full border backdrop-blur-xl transition-all z-10 ${
           isDjLive || liveDjName
-            ? 'border-rose-500/40 bg-rose-500/12 shadow-[0_0_24px_rgba(244,63,94,0.18)]'
+            ? 'border-emerald-400/45 bg-emerald-500/15 shadow-[0_0_24px_rgba(16,185,129,0.22)]'
             : 'border-[#e5b45f]/35 bg-[#e5b45f]/10 shadow-[0_0_24px_rgba(229,180,95,0.12)]'
         }`}
       >
         {isPlaying ? (
           <span className="flex items-end gap-[2.5px] h-3">
-            <span className={`w-[2.5px] h-full rounded-full eq-bar eq-bar-1 ${isDjLive || liveDjName ? 'bg-rose-400' : 'bg-[#e5b45f]'}`} />
-            <span className={`w-[2.5px] h-full rounded-full eq-bar eq-bar-2 ${isDjLive || liveDjName ? 'bg-rose-400' : 'bg-[#e5b45f]'}`} />
-            <span className={`w-[2.5px] h-full rounded-full eq-bar eq-bar-3 ${isDjLive || liveDjName ? 'bg-rose-400' : 'bg-[#e5b45f]'}`} />
-            <span className={`w-[2.5px] h-full rounded-full eq-bar eq-bar-4 ${isDjLive || liveDjName ? 'bg-rose-400' : 'bg-[#e5b45f]'}`} />
+            <span className={`w-[2.5px] h-full rounded-full eq-bar eq-bar-1 ${isDjLive || liveDjName ? 'bg-emerald-400' : 'bg-[#e5b45f]'}`} />
+            <span className={`w-[2.5px] h-full rounded-full eq-bar eq-bar-2 ${isDjLive || liveDjName ? 'bg-emerald-400' : 'bg-[#e5b45f]'}`} />
+            <span className={`w-[2.5px] h-full rounded-full eq-bar eq-bar-3 ${isDjLive || liveDjName ? 'bg-emerald-400' : 'bg-[#e5b45f]'}`} />
+            <span className={`w-[2.5px] h-full rounded-full eq-bar eq-bar-4 ${isDjLive || liveDjName ? 'bg-emerald-400' : 'bg-[#e5b45f]'}`} />
           </span>
         ) : (
           <span className="relative flex h-2 w-2">
             <span
               className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${
-                isDjLive || liveDjName ? 'bg-rose-500' : 'bg-[#e5b45f]'
+                isDjLive || liveDjName ? 'bg-emerald-400' : 'bg-[#e5b45f]'
               }`}
             />
             <span
               className={`relative inline-flex rounded-full h-2 w-2 ${
-                isDjLive || liveDjName ? 'bg-rose-500' : 'bg-[#e5b45f]'
+                isDjLive || liveDjName ? 'bg-emerald-400' : 'bg-[#e5b45f]'
               }`}
             />
           </span>
         )}
         <span
           className={`text-[10px] sm:text-[11px] font-extrabold tracking-[0.16em] uppercase ${
-            isDjLive || liveDjName ? 'text-rose-300' : 'text-[#e5b45f]'
+            isDjLive || liveDjName ? 'text-emerald-300' : 'text-[#e5b45f]'
           }`}
         >
           {liveDjName
@@ -958,163 +959,181 @@ export default function PublicPlayer({ onOpenRequestModal }: PublicPlayerProps) 
       </div>
 
       {/* ========================================================= */}
-      {/* RECIÉN SONÓ (RECENT TRACKS SLIDE-UP SHEET) */}
+      {/* RECIÉN SONÓ (PORTALED ABOVE ALL NAV/HEADERS) */}
       {/* ========================================================= */}
-      {isHistoryOpen && (
-        <div className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-md p-0 sm:p-4 animate-in fade-in duration-200">
-          <div className="absolute inset-0" onClick={() => setIsHistoryOpen(false)} />
-          <div className="relative z-10 w-full max-w-md max-h-[80dvh] rounded-t-3xl sm:rounded-3xl glass-panel border border-white/10 shadow-2xl flex flex-col overflow-hidden pb-safe">
-            <div className="w-10 h-1 bg-white/20 rounded-full mx-auto mt-2.5 sm:hidden" />
-            <div className="flex items-center justify-between px-5 py-3.5 border-b border-white/[0.07]">
-              <div className="flex items-center gap-2">
-                <History className="w-4 h-4 text-[#e5b45f]" />
-                <h3 className="font-display text-sm font-bold text-white uppercase tracking-wider">
-                  Recién Sonó
-                </h3>
+      {isHistoryOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div className="fixed inset-0 z-[120] flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-md p-0 sm:p-4 animate-in fade-in duration-200">
+            <div className="absolute inset-0" onClick={() => setIsHistoryOpen(false)} />
+            <div className="relative z-10 w-full max-w-md max-h-[80dvh] rounded-t-3xl sm:rounded-3xl glass-panel border border-white/10 shadow-2xl flex flex-col overflow-hidden pb-6 sm:pb-0">
+              <div className="w-10 h-1 bg-white/20 rounded-full mx-auto mt-2.5 sm:hidden" />
+              <div className="flex items-center justify-between px-5 py-3.5 border-b border-white/[0.07]">
+                <div className="flex items-center gap-2">
+                  <History className="w-4 h-4 text-[#e5b45f]" />
+                  <h3 className="font-display text-sm font-bold text-white uppercase tracking-wider">
+                    Recién Sonó
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsHistoryOpen(false)}
+                  className="p-2 rounded-full bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-3.5 space-y-2">
+                {recentTracks.length === 0 ? (
+                  <div className="py-10 text-center text-xs text-gray-400">
+                    Las canciones que vayan sonando en vivo aparecerán aquí automáticamente.
+                  </div>
+                ) : (
+                  recentTracks.map((trk, idx) => (
+                    <div
+                      key={trk.id}
+                      className="flex items-center gap-3 p-2.5 rounded-2xl bg-white/[0.04] border border-white/[0.06]"
+                    >
+                      <img
+                        src={trk.artworkUrl || '/cover_default.webp'}
+                        alt={trk.title}
+                        className="w-11 h-11 rounded-xl object-cover shrink-0 border border-white/10"
+                      />
+                      <div className="flex-1 min-w-0">
+                        <p className="text-xs font-bold text-white truncate">
+                          {idx === 0 && (
+                            <span className="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400 mr-1.5 align-middle" />
+                          )}
+                          {trk.title}
+                        </p>
+                        <p className="text-[11px] text-gray-400 truncate">{trk.artist}</p>
+                      </div>
+                      <a
+                        href={getSpotifySearchUrl(trk.title, trk.artist)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#1db954]/15 hover:bg-[#1db954]/25 border border-[#1db954]/35 text-[#4ade80] text-[10px] font-bold shrink-0 transition-colors"
+                        title="Buscar esta canción en Spotify"
+                      >
+                        <span>Spotify</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* ========================================================= */}
+      {/* MODO CARRO (PORTALED ABOVE ALL NAV/HEADERS — 1-TAP EXIT) */}
+      {/* ========================================================= */}
+      {isCarMode &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div className="fixed inset-0 z-[130] bg-[#050608] flex flex-col justify-between px-5 py-6 animate-in fade-in duration-200 select-none">
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <div className="flex items-center gap-2 px-3.5 py-2 rounded-full bg-[#e5b45f]/15 border border-[#e5b45f]/40 text-[#e5b45f] text-xs font-extrabold uppercase tracking-wider">
+                <Car className="w-4 h-4" />
+                <span>Modo Carro</span>
               </div>
               <button
                 type="button"
-                onClick={() => setIsHistoryOpen(false)}
-                className="p-1.5 rounded-full bg-white/5 hover:bg-white/10 text-gray-400 hover:text-white cursor-pointer"
+                onClick={() => {
+                  hapticTap(12);
+                  setIsCarMode(false);
+                }}
+                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-white text-xs font-extrabold active:scale-95 cursor-pointer"
               >
                 <X className="w-4 h-4" />
+                <span>Salir</span>
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-3.5 space-y-2">
-              {recentTracks.length === 0 ? (
-                <div className="py-10 text-center text-xs text-gray-400">
-                  Las canciones que vayan sonando en vivo aparecerán aquí automáticamente.
-                </div>
-              ) : (
-                recentTracks.map((trk, idx) => (
-                  <div
-                    key={trk.id}
-                    className="flex items-center gap-3 p-2.5 rounded-2xl bg-white/[0.04] border border-white/[0.06]"
-                  >
-                    <img
-                      src={trk.artworkUrl || '/cover_default.webp'}
-                      alt={trk.title}
-                      className="w-11 h-11 rounded-xl object-cover shrink-0 border border-white/10"
-                    />
-                    <div className="flex-1 min-w-0">
-                      <p className="text-xs font-bold text-white truncate">
-                        {idx === 0 && (
-                          <span className="inline-block w-1.5 h-1.5 rounded-full bg-[#e5b45f] mr-1.5 align-middle" />
-                        )}
-                        {trk.title}
-                      </p>
-                      <p className="text-[11px] text-gray-400 truncate">{trk.artist}</p>
-                    </div>
-                    <a
-                      href={getSpotifySearchUrl(trk.title, trk.artist)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#1db954]/15 hover:bg-[#1db954]/25 border border-[#1db954]/35 text-[#4ade80] text-[10px] font-bold shrink-0 transition-colors"
-                      title="Buscar esta canción en Spotify"
-                    >
-                      <span>Spotify</span>
-                      <ExternalLink className="w-3 h-3" />
-                    </a>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+            <div className="flex flex-col items-center text-center gap-4 my-auto px-2">
+              <div className="w-32 h-32 sm:w-36 sm:h-36 rounded-3xl overflow-hidden border-2 border-[#e5b45f]/50 shadow-2xl shadow-[#e5b45f]/20">
+                <img
+                  src={artworkUrl}
+                  alt={displayTitle}
+                  className="w-full h-full object-cover"
+                />
+              </div>
 
-      {/* ========================================================= */}
-      {/* MODO CARRO (GIANT DRIVING-SAFE FULLSCREEN PLAYER) */}
-      {/* ========================================================= */}
-      {isCarMode && (
-        <div className="fixed inset-0 z-[90] bg-[#050608] flex flex-col justify-between p-6 pt-safe pb-safe animate-in fade-in duration-200">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#e5b45f]/15 border border-[#e5b45f]/40 text-[#e5b45f] text-xs font-extrabold uppercase tracking-wider">
-              <Car className="w-4 h-4" />
-              <span>Modo Carro · Radio Nexo</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                hapticTap(10);
-                setIsCarMode(false);
-              }}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/10 text-white text-xs font-bold active:scale-95 cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-              <span>Salir</span>
-            </button>
-          </div>
+              <div className="w-full max-w-md">
+                <p className="text-xs font-extrabold uppercase tracking-[0.2em] text-emerald-400 mb-1">
+                  {liveDjName ? `● AL AIRE · 🎧 ${liveDjName}` : '● EN VIVO · SEÑAL HD'}
+                </p>
+                <h2 className="font-display text-3xl sm:text-4xl font-bold text-white leading-tight line-clamp-2">
+                  {displayTitle}
+                </h2>
+                <p className="text-base text-[#e5b45f] font-semibold mt-1 truncate">
+                  {displaySubtitle}
+                </p>
+              </div>
 
-          <div className="flex flex-col items-center text-center gap-5 my-auto px-2">
-            <div className="w-36 h-36 rounded-3xl overflow-hidden border-2 border-[#e5b45f]/50 shadow-2xl shadow-[#e5b45f]/20">
-              <img
-                src={artworkUrl}
-                alt={displayTitle}
-                className="w-full h-full object-cover"
-              />
+              <button
+                type="button"
+                onClick={handleTogglePlayWithHaptic}
+                className="w-28 h-28 sm:w-32 sm:h-32 rounded-full bg-gradient-to-tr from-[#d9a149] via-[#f5cd82] to-[#e5b45f] text-black flex items-center justify-center shadow-[0_0_50px_rgba(229,180,95,0.5)] active:scale-90 transition-transform cursor-pointer mt-1"
+                aria-label={isPlaying ? 'Pausar' : 'Reproducir'}
+              >
+                {isLoading ? (
+                  <div className="w-11 h-11 border-4 border-black border-t-transparent rounded-full animate-spin" />
+                ) : isPlaying ? (
+                  <Pause className="w-12 h-12 fill-current" />
+                ) : (
+                  <Play className="w-12 h-12 fill-current ml-1.5" />
+                )}
+              </button>
             </div>
 
-            <div className="w-full max-w-md">
-              <p className="text-xs font-extrabold uppercase tracking-[0.2em] text-rose-400 mb-1">
-                {liveDjName ? `🔴 AL AIRE · 🎧 ${liveDjName}` : '🔴 EN VIVO · SEÑAL HD'}
-              </p>
-              <h2 className="font-display text-3xl sm:text-4xl font-bold text-white leading-tight line-clamp-2">
-                {displayTitle}
-              </h2>
-              <p className="text-base text-[#e5b45f] font-semibold mt-1.5 truncate">
-                {displaySubtitle}
-              </p>
+            <div className="space-y-2.5 max-w-md w-full mx-auto pb-2">
+              <div className="grid grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    hapticTap(12);
+                    setIsCarMode(false);
+                    onOpenRequestModal();
+                  }}
+                  className="py-3.5 rounded-2xl glass-panel-gold text-[#e5b45f] font-bold text-sm flex items-center justify-center gap-2 active:scale-95 cursor-pointer"
+                >
+                  <Music2 className="w-5 h-5" />
+                  <span>Pedir</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    hapticTap(12);
+                    handleToggleMute();
+                  }}
+                  className={`py-3.5 rounded-2xl border font-bold text-sm flex items-center justify-center gap-2 active:scale-95 cursor-pointer ${
+                    isMuted
+                      ? 'bg-rose-500/20 border-rose-500/50 text-rose-300'
+                      : 'glass-panel text-white'
+                  }`}
+                >
+                  {isMuted ? <VolumeX className="w-5 h-5" /> : <Volume2 className="w-5 h-5 text-[#e5b45f]" />}
+                  <span>{isMuted ? 'Silenciado' : 'Sonido ON'}</span>
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  hapticTap(12);
+                  setIsCarMode(false);
+                }}
+                className="w-full py-3 rounded-2xl bg-white/10 hover:bg-white/15 border border-white/15 text-white font-bold text-xs uppercase tracking-wider active:scale-95 cursor-pointer"
+              >
+                ✕ Salir de Modo Carro
+              </button>
             </div>
-
-            <button
-              type="button"
-              onClick={handleTogglePlayWithHaptic}
-              className="w-32 h-32 rounded-full bg-gradient-to-tr from-[#d9a149] via-[#f5cd82] to-[#e5b45f] text-black flex items-center justify-center shadow-[0_0_50px_rgba(229,180,95,0.5)] active:scale-90 transition-transform cursor-pointer mt-2"
-              aria-label={isPlaying ? 'Pausar' : 'Reproducir'}
-            >
-              {isLoading ? (
-                <div className="w-12 h-12 border-4 border-black border-t-transparent rounded-full animate-spin" />
-              ) : isPlaying ? (
-                <Pause className="w-14 h-14 fill-current" />
-              ) : (
-                <Play className="w-14 h-14 fill-current ml-2" />
-              )}
-            </button>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3 max-w-md w-full mx-auto">
-            <button
-              type="button"
-              onClick={() => {
-                hapticTap(12);
-                setIsCarMode(false);
-                onOpenRequestModal();
-              }}
-              className="py-4 rounded-2xl glass-panel-gold text-[#e5b45f] font-bold text-sm flex items-center justify-center gap-2 active:scale-95 cursor-pointer"
-            >
-              <Music2 className="w-5 h-5" />
-              <span>Pedir Canción</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                hapticTap(12);
-                handleToggleMute();
-              }}
-              className={`py-4 rounded-2xl border font-bold text-sm flex items-center justify-center gap-2 active:scale-95 cursor-pointer ${
-                isMuted
-                  ? 'bg-rose-500/20 border-rose-500/50 text-rose-300'
-                  : 'glass-panel text-white'
-              }`}
-            >
-              {isMuted ? <VolumeX className="w-5 h-5" /> : <Volume2 className="w-5 h-5 text-[#e5b45f]" />}
-              <span>{isMuted ? 'Silenciado' : 'Sonido ON'}</span>
-            </button>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </div>
   );
 }
