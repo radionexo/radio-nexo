@@ -4,7 +4,7 @@ const fs = require('fs');
 const http = require('http');
 const https = require('https');
 const os = require('os');
-const { spawn } = require('child_process');
+const { spawn, execFile } = require('child_process');
 
 const WORKSPACE_ROOT = path.resolve(__dirname, '..');
 function findLocalBridgeRoot() {
@@ -753,6 +753,72 @@ app.whenReady().then(async () => {
   ipcMain.handle('radio:updateNowPlaying', (_evt, { title, artist }) =>
     syncNowPlaying(title, artist)
   );
+
+  // Detect currently playing track from Spotify Desktop (Windows & macOS, zero API keys needed)
+  ipcMain.handle('spotify:nowPlaying', () => {
+    return new Promise((resolve) => {
+      if (process.platform === 'win32') {
+        const psScript =
+          "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; " +
+          "$p = Get-Process -Name Spotify -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -and $_.MainWindowTitle.Trim() -ne '' } | Select-Object -First 1; " +
+          "if ($p) { Write-Output $p.MainWindowTitle } else { Write-Output '__NOT_RUNNING__' }";
+        execFile(
+          'powershell.exe',
+          ['-NoProfile', '-NonInteractive', '-Command', psScript],
+          { windowsHide: true, timeout: 2500 },
+          (err, stdout) => {
+            if (err) return resolve({ running: false, playing: false });
+            const raw = String(stdout || '').trim();
+            if (!raw || raw === '__NOT_RUNNING__') {
+              return resolve({ running: false, playing: false });
+            }
+            if (/^(spotify(\s+(free|premium))?|advertisement|anuncio)$/i.test(raw)) {
+              return resolve({ running: true, playing: false });
+            }
+            const sepIdx = raw.indexOf(' - ');
+            if (sepIdx !== -1) {
+              const artist = raw.slice(0, sepIdx).trim();
+              const title = raw.slice(sepIdx + 3).trim();
+              if (artist && title) {
+                return resolve({ running: true, playing: true, artist, title });
+              }
+            }
+            return resolve({ running: true, playing: true, artist: 'Spotify · Radio Nexo', title: raw });
+          }
+        );
+        return;
+      }
+
+      if (process.platform === 'darwin') {
+        const script =
+          'if application "Spotify" is running then\n' +
+          '  tell application "Spotify"\n' +
+          '    if player state is playing then\n' +
+          '      return (artist of current track) & " ||| " & (name of current track)\n' +
+          '    else\n' +
+          '      return "__PAUSED__"\n' +
+          '    end if\n' +
+          '  end tell\n' +
+          'else\n' +
+          '  return "__NOT_RUNNING__"\n' +
+          'end if';
+        execFile('osascript', ['-e', script], { timeout: 2500 }, (err, stdout) => {
+          if (err) return resolve({ running: false, playing: false });
+          const raw = String(stdout || '').trim();
+          if (!raw || raw === '__NOT_RUNNING__') return resolve({ running: false, playing: false });
+          if (raw === '__PAUSED__') return resolve({ running: true, playing: false });
+          const parts = raw.split(' ||| ');
+          if (parts.length === 2) {
+            return resolve({ running: true, playing: true, artist: parts[0].trim(), title: parts[1].trim() });
+          }
+          return resolve({ running: true, playing: true, artist: 'Spotify · Radio Nexo', title: raw });
+        });
+        return;
+      }
+
+      resolve({ running: false, playing: false });
+    });
+  });
 
   ipcMain.handle('auth:login', (_evt, { email, password }) =>
     supabaseLogin(email, password)

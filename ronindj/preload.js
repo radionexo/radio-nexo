@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld('roninAPI', {
   startBridge: () => ipcRenderer.invoke('bridge:start'),
   updateNowPlaying: (title, artist) =>
     ipcRenderer.invoke('radio:updateNowPlaying', { title, artist }),
+  getSpotifyNowPlaying: () => ipcRenderer.invoke('spotify:nowPlaying'),
   login: (email, password) => ipcRenderer.invoke('auth:login', { email, password }),
   getRadioPermissions: (dj) => ipcRenderer.invoke('auth:permissions', dj),
   acquireBroadcastLock: (dj) => ipcRenderer.invoke('lock:acquire', dj),

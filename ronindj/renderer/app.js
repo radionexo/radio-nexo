@@ -943,10 +943,85 @@
     document.getElementById('btn-talkover').classList.toggle('talk-active', talkover);
   });
 
-  // PC / Discord System Audio Capture (for guests in Discord voice channel)
+  // PC / Discord & Spotify System Audio Capture (for guests in Discord voice channel or live Spotify)
   const btnPcAudio = document.getElementById('btn-pc-audio');
+  const btnSpotify = document.getElementById('btn-spotify');
   const pcAudioBadge = document.getElementById('pc-audio-badge');
   const volPcAudio = document.getElementById('vol-pc-audio');
+
+  let spotifyModeActive = false;
+  let spotifyPollTimer = null;
+  let lastSpotifyTrackKey = '';
+  let pcOpenedBySpotify = false;
+
+  async function pollSpotifyNowPlaying(isFirst = false) {
+    if (!spotifyModeActive) return;
+    try {
+      const info = await api.getSpotifyNowPlaying();
+      if (!spotifyModeActive) return;
+      if (info?.playing && info.title) {
+        const key = `${info.artist || ''}:::${info.title}`;
+        if (key !== lastSpotifyTrackKey) {
+          lastSpotifyTrackKey = key;
+          const cleanArtist = info.artist || 'Spotify · Radio Nexo';
+          document.getElementById('pill-nowplaying').textContent = `🟢 ${info.title} — ${cleanArtist}`;
+          await api.updateNowPlaying(info.title, cleanArtist);
+        }
+      } else if (isFirst) {
+        if (!info?.running) {
+          showToast('🟢 Modo Spotify activo — abre tu app de Spotify y dale Play');
+        } else {
+          showToast('🟢 Spotify conectado — dale Play a una canción para sincronizar el título');
+        }
+      }
+    } catch {}
+  }
+
+  function stopSpotifyMode(alsoStopPc = false) {
+    spotifyModeActive = false;
+    lastSpotifyTrackKey = '';
+    clearInterval(spotifyPollTimer);
+    spotifyPollTimer = null;
+    if (btnSpotify) btnSpotify.classList.remove('spotify-active');
+    if (alsoStopPc && pcOpenedBySpotify && engine.pcAudioActive) {
+      pcOpenedBySpotify = false;
+      engine.stopPcAudio();
+    } else {
+      pcOpenedBySpotify = false;
+    }
+    if (pcAudioBadge) {
+      pcAudioBadge.textContent = engine.pcAudioActive ? 'AL AIRE' : 'OFF';
+      pcAudioBadge.style.color = engine.pcAudioActive ? '#818cf8' : 'var(--muted)';
+    }
+  }
+
+  if (btnSpotify) {
+    btnSpotify.addEventListener('click', async () => {
+      if (spotifyModeActive) {
+        stopSpotifyMode(true);
+        showToast('🟢 Modo Spotify desconectado');
+        return;
+      }
+
+      if (!engine.pcAudioActive) {
+        const ok = await engine.togglePcAudio();
+        if (!ok) return;
+        pcOpenedBySpotify = true;
+      }
+
+      spotifyModeActive = true;
+      lastSpotifyTrackKey = '';
+      btnSpotify.classList.add('spotify-active');
+      if (pcAudioBadge) {
+        pcAudioBadge.textContent = 'SPOTIFY';
+        pcAudioBadge.style.color = '#4ade80';
+      }
+      await pollSpotifyNowPlaying(true);
+      clearInterval(spotifyPollTimer);
+      spotifyPollTimer = setInterval(() => pollSpotifyNowPlaying(false), 3500);
+    });
+  }
+
   if (btnPcAudio) {
     btnPcAudio.addEventListener('click', () => engine.togglePcAudio());
   }
@@ -955,9 +1030,17 @@
   }
   engine.on('pcAudioState', ({ active }) => {
     if (btnPcAudio) btnPcAudio.classList.toggle('pc-active', active);
+    if (!active && spotifyModeActive) {
+      stopSpotifyMode(false);
+    }
     if (pcAudioBadge) {
-      pcAudioBadge.textContent = active ? 'AL AIRE' : 'OFF';
-      pcAudioBadge.style.color = active ? '#818cf8' : 'var(--muted)';
+      if (spotifyModeActive && active) {
+        pcAudioBadge.textContent = 'SPOTIFY';
+        pcAudioBadge.style.color = '#4ade80';
+      } else {
+        pcAudioBadge.textContent = active ? 'AL AIRE' : 'OFF';
+        pcAudioBadge.style.color = active ? '#818cf8' : 'var(--muted)';
+      }
     }
   });
 
