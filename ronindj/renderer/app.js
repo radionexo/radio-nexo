@@ -1548,14 +1548,38 @@
   setInterval(pollBridge, 4000);
 
   // =========================================================================
-  // 5B. LIVE RADIO NEXO CHAT INSIDE DJ NEXO (RIGHT PANEL TAB)
+  // 5B. LIVE RADIO NEXO CHAT + SONG REQUESTS + PUSH ALERT IN DJ NEXO
   // =========================================================================
+  const btnPushLive = document.getElementById('btn-push-live');
+  if (btnPushLive) {
+    btnPushLive.addEventListener('click', async () => {
+      btnPushLive.disabled = true;
+      const oldTxt = btnPushLive.textContent;
+      btnPushLive.textContent = '⏳...';
+      const djLabel = currentDj?.name || 'DJ NEXO';
+      const nowPlayingTxt = document.getElementById('pill-nowplaying')?.textContent?.replace(/^[^\p{L}\p{N}]+/u, '').trim() || '';
+      const cleanShow = nowPlayingTxt && !/en espera/i.test(nowPlayingTxt) ? nowPlayingTxt : '';
+      const res = await api.sendLivePushAlert(djLabel, cleanShow);
+      btnPushLive.disabled = false;
+      btnPushLive.textContent = oldTxt;
+      if (res?.ok) {
+        showToast(`🔔 Alerta Push enviada a ${res.sent ?? 0} celulares`);
+      } else {
+        showToast('No se pudo enviar la notificación Push');
+      }
+    });
+  }
+
   const tabAutoDj = document.getElementById('tab-autodj');
   const tabChat = document.getElementById('tab-chat');
+  const tabRequests = document.getElementById('tab-requests');
   const viewAutoDj = document.getElementById('view-autodj');
   const viewChat = document.getElementById('view-chat');
+  const viewRequests = document.getElementById('view-requests');
   const chatMessagesEl = document.getElementById('chat-messages');
   const chatUnreadBadge = document.getElementById('chat-unread-badge');
+  const requestsListEl = document.getElementById('requests-list');
+  const reqPendingBadge = document.getElementById('req-pending-badge');
   const chatForm = document.getElementById('chat-form');
   const chatInput = document.getElementById('chat-input');
 
@@ -1567,16 +1591,101 @@
     activeRightTab = tab;
     tabAutoDj.classList.toggle('active', tab === 'autodj');
     tabChat.classList.toggle('active', tab === 'chat');
+    if (tabRequests) tabRequests.classList.toggle('active', tab === 'requests');
     viewAutoDj.classList.toggle('hidden', tab !== 'autodj');
     viewChat.classList.toggle('hidden', tab !== 'chat');
+    if (viewRequests) viewRequests.classList.toggle('hidden', tab !== 'requests');
     if (tab === 'chat') {
       unreadChatCount = 0;
       chatUnreadBadge.classList.add('hidden');
       chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
     }
+    if (tab === 'requests') {
+      pollSongRequests();
+    }
   }
 
   tabAutoDj.addEventListener('click', () => switchRightTab('autodj'));
+  if (tabRequests) tabRequests.addEventListener('click', () => switchRightTab('requests'));
+
+  async function pollSongRequests() {
+    if (!requestsListEl) return;
+    const res = await api.getSongRequests();
+    if (!res?.ok) return;
+    const reqs = res.requests || [];
+    const pending = reqs.filter((r) => r.status === 'pending');
+
+    if (reqPendingBadge) {
+      if (pending.length > 0) {
+        reqPendingBadge.textContent = String(pending.length);
+        reqPendingBadge.classList.remove('hidden');
+      } else {
+        reqPendingBadge.classList.add('hidden');
+      }
+    }
+
+    const visible = reqs.filter((r) => r.status !== 'discarded').slice(0, 20);
+    if (!visible.length) {
+      requestsListEl.innerHTML = `<div style="padding:18px 10px;text-align:center;font-size:11px;color:var(--muted);">No hay pedidos de canciones pendientes.</div>`;
+      return;
+    }
+
+    requestsListEl.innerHTML = visible
+      .map((r) => {
+        const isPlayed = r.status === 'played';
+        return `
+        <div class="chat-msg ${isPlayed ? '' : 'dj'}" style="opacity:${isPlayed ? '0.55' : '1'};">
+          <div class="chat-author">
+            <span>🎵 ${escapeHtml(r.song_title || '')}</span>
+            <span class="chat-time">${isPlayed ? '✓ Sonó' : 'Pendiente'}</span>
+          </div>
+          <div style="font-size:10px;color:var(--muted);margin-bottom:3px;">
+            ${escapeHtml(r.artist || '')} · Pedido por <strong style="color:#fff;">${escapeHtml(r.name || 'Oyente')}</strong>
+          </div>
+          ${r.dedication ? `<div style="font-size:10px;font-style:italic;color:#fcd34d;margin-bottom:4px;">"${escapeHtml(r.dedication)}"</div>` : ''}
+          <div style="display:flex;gap:4px;margin-top:4px;">
+            <button class="load-btn" data-req-search="${escapeHtml(r.song_title || '')}" title="Buscar esta canción en tu biblioteca">🔍 Buscar</button>
+            ${!isPlayed ? `<button class="load-btn q" data-req-done="${r.id}" title="Marcar como reproducida">✓ Sonó</button>` : ''}
+            <button class="load-btn rm" data-req-del="${r.id}" title="Descartar pedido">✕</button>
+          </div>
+        </div>`;
+      })
+      .join('');
+
+    requestsListEl.querySelectorAll('[data-req-search]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const q = btn.dataset.reqSearch || '';
+        const searchEl = document.getElementById('search-input');
+        if (searchEl) {
+          selectedPlaylistId = null;
+          selectedFolder = 'TODAS';
+          searchQuery = q;
+          searchEl.value = q;
+          renderPlaylists();
+          renderFolders();
+          renderTracks();
+          showToast(`🔍 Buscando en biblioteca: ${q}`);
+        }
+      });
+    });
+
+    requestsListEl.querySelectorAll('[data-req-done]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        await api.updateRequestStatus(btn.dataset.reqDone, 'played');
+        showToast('✅ Pedido marcado como reproducido');
+        pollSongRequests();
+      });
+    });
+
+    requestsListEl.querySelectorAll('[data-req-del]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        await api.updateRequestStatus(btn.dataset.reqDel, 'discarded');
+        pollSongRequests();
+      });
+    });
+  }
+  pollSongRequests();
+  setInterval(pollSongRequests, 7000);
   tabChat.addEventListener('click', () => switchRightTab('chat'));
 
   async function pollLiveChat() {

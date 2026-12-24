@@ -707,10 +707,16 @@ app.whenReady().then(async () => {
   ipcMain.handle('chat:list', async () => {
     const res = await supabaseRequest(
       'GET',
-      '/rest/v1/chat_messages?select=id,user_name,message,is_dj,created_at&order=created_at.desc&limit=45'
+      '/rest/v1/chat_messages?select=id,user_name,text,is_dj,created_at&order=created_at.desc&limit=45'
     );
     if (!res.ok || !Array.isArray(res.data)) return { ok: false, messages: [] };
-    return { ok: true, messages: res.data.reverse() };
+    return {
+      ok: true,
+      messages: res.data.reverse().map((m) => ({
+        ...m,
+        message: m.text || m.message || '',
+      })),
+    };
   });
 
   ipcMain.handle('chat:send', async (_evt, { userName, message }) => {
@@ -722,12 +728,77 @@ app.whenReady().then(async () => {
       '/rest/v1/chat_messages',
       {
         user_name: cleanName,
-        message: cleanMsg,
+        text: cleanMsg,
         is_dj: true,
+        user_id: 'dj_nexo_desktop',
       },
       { Prefer: 'return=representation' }
     );
     return { ok: res.ok, data: res.data };
+  });
+
+  // Song Requests from radionexo.co (Supabase song_requests table)
+  ipcMain.handle('requests:list', async () => {
+    const res = await supabaseRequest(
+      'GET',
+      '/rest/v1/song_requests?select=id,name,song_title,artist,dedication,status,created_at&order=created_at.desc&limit=30'
+    );
+    if (!res.ok || !Array.isArray(res.data)) return { ok: false, requests: [] };
+    return { ok: true, requests: res.data };
+  });
+
+  ipcMain.handle('requests:updateStatus', async (_evt, { id, status }) => {
+    if (!id || !status) return { ok: false };
+    const res = await supabaseRequest(
+      'PATCH',
+      `/rest/v1/song_requests?id=eq.${encodeURIComponent(id)}`,
+      { status },
+      { Prefer: 'return=minimal' }
+    );
+    return { ok: res.ok };
+  });
+
+  // 1-Click Live Push Notification Alert to all radionexo.co PWA mobile subscribers
+  ipcMain.handle('push:notifyLive', async (_evt, { djName, showTitle }) => {
+    return new Promise((resolve) => {
+      const payload = JSON.stringify({
+        title: `🔴 ¡${djName || 'DJ NEXO'} está EN VIVO!`,
+        body: showTitle
+          ? `Sonando ahora: ${showTitle} · Toca para escuchar en Radio Nexo 🎧`
+          : 'Sintoniza Radio Nexo ahora mismo y pide tu canción en cabina 🎧',
+        url: '/',
+      });
+      const req = https.request(
+        'https://radionexo.co/api/push/send',
+        {
+          method: 'POST',
+          timeout: 8000,
+          headers: {
+            'Content-Type': 'application/json',
+            'Content-Length': Buffer.byteLength(payload),
+          },
+        },
+        (res) => {
+          let data = '';
+          res.on('data', (c) => (data += c));
+          res.on('end', () => {
+            try {
+              const parsed = JSON.parse(data);
+              resolve({ ok: res.statusCode >= 200 && res.statusCode < 300, ...parsed });
+            } catch {
+              resolve({ ok: res.statusCode >= 200 && res.statusCode < 300 });
+            }
+          });
+        }
+      );
+      req.on('error', (err) => resolve({ ok: false, error: err.message }));
+      req.on('timeout', () => {
+        req.destroy();
+        resolve({ ok: false, error: 'timeout' });
+      });
+      req.write(payload);
+      req.end();
+    });
   });
 
   ipcMain.handle('bridge:start', async () => {

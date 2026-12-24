@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Play, Pause, Volume2, Volume1, VolumeX, Music2, Share2, Check, Sparkles, Moon, History, Car, X, ExternalLink } from 'lucide-react';
+import { Play, Pause, Volume2, Volume1, VolumeX, Music2, Share2, Check, Sparkles, Moon, History, Car, X, ExternalLink, Heart, Trophy } from 'lucide-react';
 import { radioStore } from '@/lib/radioStore';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import { reactionsBus, ReactionEmoji, LiveReactionEvent } from '@/lib/reactionsBus';
@@ -16,6 +16,14 @@ import {
   hapticTap,
   RecentTrackItem,
 } from '@/lib/artworkService';
+import { generateAndShareStoryCard } from '@/lib/storyCardGenerator';
+import {
+  fetchTopSongs,
+  likeSong,
+  buildSongLikeKey,
+  hasLikedSongLocally,
+  TopSongEntry,
+} from '@/lib/songLikesStore';
 import { StationState } from '@/lib/types';
 
 const VOLUME_STORAGE_KEY = 'nexo_listener_volume_v1';
@@ -42,8 +50,13 @@ export default function PublicPlayer({ onOpenRequestModal }: PublicPlayerProps) 
   const [liveDjName, setLiveDjName] = useState<string | null>(null);
   const [artworkUrl, setArtworkUrl] = useState<string>('/cover_default.webp');
   const [recentTracks, setRecentTracks] = useState<RecentTrackItem[]>([]);
+  const [topSongs, setTopSongs] = useState<TopSongEntry[]>([]);
+  const [historyTab, setHistoryTab] = useState<'recent' | 'top'>('recent');
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isCarMode, setIsCarMode] = useState(false);
+  const [isGeneratingStory, setIsGeneratingStory] = useState(false);
+  const [currentLiked, setCurrentLiked] = useState(false);
+  const [currentLikeCount, setCurrentLikeCount] = useState(0);
   const spectrumCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   // Fetch active live DJ name (from DJ NEXO / RoninDJ) on load & every 30s
@@ -179,6 +192,24 @@ export default function PublicPlayer({ onOpenRequestModal }: PublicPlayerProps) 
   };
 
   const handleShareRadio = async () => {
+    if (isGeneratingStory) return;
+    hapticTap(14);
+    setIsGeneratingStory(true);
+    const result = await generateAndShareStoryCard({
+      title: displayTitle,
+      artist: displaySubtitle,
+      artworkUrl,
+      djName: liveDjName,
+    });
+    setIsGeneratingStory(false);
+
+    if (result === 'shared' || result === 'downloaded') {
+      setShareCopied(true);
+      setTimeout(() => setShareCopied(false), 2500);
+      return;
+    }
+
+    // Fallback to standard link share if story image fails
     const shareData = {
       title: 'RADIO NEXO · En Vivo',
       text: `🔴 ¡Estoy escuchando ${displayTitle} en RADIO NEXO en vivo! Escúchala aquí:`,
@@ -195,6 +226,16 @@ export default function PublicPlayer({ onOpenRequestModal }: PublicPlayerProps) 
         setTimeout(() => setShareCopied(false), 2500);
       }
     } catch {}
+  };
+
+  const handleLikeCurrentSong = async () => {
+    hapticTap(16);
+    const res = await likeSong(displayTitle, displaySubtitle, artworkUrl);
+    if (res.ok) {
+      setCurrentLiked(true);
+      setCurrentLikeCount(res.likes);
+      fetchTopSongs().then(setTopSongs).catch(() => {});
+    }
   };
 
   // Cycle Sleep Timer: Off -> 15m -> 30m -> 60m -> Off
@@ -423,10 +464,19 @@ export default function PublicPlayer({ onOpenRequestModal }: PublicPlayerProps) 
       ? 'Sesión en Directo · Radio Nexo'
       : stationState.current_song_artist;
 
-  // Load initial recent tracks history
+  // Load initial recent tracks history & community Top 5 songs
   useEffect(() => {
     setRecentTracks(getRecentTracks());
+    fetchTopSongs().then(setTopSongs).catch(() => {});
   }, []);
+
+  // Sync current track like status & vote count whenever song changes
+  useEffect(() => {
+    const key = buildSongLikeKey(displayTitle, displaySubtitle);
+    setCurrentLiked(hasLikedSongLocally(key));
+    const match = topSongs.find((s) => s.key === key);
+    setCurrentLikeCount(match?.likes || 0);
+  }, [displayTitle, displaySubtitle, topSongs]);
 
   // Automatically fetch HD Album Artwork & record Recent Tracks whenever song changes
   useEffect(() => {
@@ -766,15 +816,31 @@ export default function PublicPlayer({ onOpenRequestModal }: PublicPlayerProps) 
         </button>
       </div>
 
-      {/* Crisp Typography Track Metadata (Clean Hierarchy Below Disc) */}
+      {/* Crisp Typography Track Metadata + Discreet Like Heart */}
       <div className="text-center mt-3 sm:mt-5 z-10 w-full max-w-md px-2">
-        <h2
-          className={`font-display text-2xl sm:text-3xl font-bold tracking-tight truncate leading-tight ${
-            isDjLive ? 'text-white' : 'text-white'
-          }`}
-        >
-          {displayTitle}
-        </h2>
+        <div className="flex items-center justify-center gap-2">
+          <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight truncate leading-tight text-white">
+            {displayTitle}
+          </h2>
+          {displayTitle !== 'DJ EN VIVO' && (
+            <button
+              type="button"
+              onClick={handleLikeCurrentSong}
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded-full border transition-all active:scale-90 cursor-pointer shrink-0 ${
+                currentLiked
+                  ? 'bg-rose-500/20 border-rose-400/50 text-rose-400'
+                  : 'bg-white/[0.04] border-white/10 text-gray-400 hover:text-rose-400 hover:border-rose-400/40'
+              }`}
+              title={currentLiked ? '¡Te gusta esta canción!' : 'Me gusta esta canción (suma al Top 5)'}
+              aria-label="Me gusta esta canción"
+            >
+              <Heart className={`w-3.5 h-3.5 ${currentLiked ? 'fill-current' : ''}`} />
+              {currentLikeCount > 0 && (
+                <span className="text-[10px] font-bold font-mono">{currentLikeCount}</span>
+              )}
+            </button>
+          )}
+        </div>
         <p className="text-xs sm:text-sm font-medium text-[#e5b45f] mt-1 tracking-wide truncate">
           {displaySubtitle}
         </p>
@@ -824,23 +890,26 @@ export default function PublicPlayer({ onOpenRequestModal }: PublicPlayerProps) 
           )}
         </button>
 
-        {/* Compartir */}
+        {/* Compartir Historia 9:16 */}
         <button
           type="button"
           onClick={handleShareRadio}
-          className="flex flex-col items-center gap-1.5 group cursor-pointer active:scale-90 transition-transform"
-          title="Compartir Radio Nexo"
-          aria-label="Compartir radio"
+          disabled={isGeneratingStory}
+          className="flex flex-col items-center gap-1.5 group cursor-pointer active:scale-90 transition-transform disabled:opacity-60"
+          title="Crear tarjeta vertical 9:16 para Historias de Instagram / Estados de WhatsApp"
+          aria-label="Compartir historia"
         >
           <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-full glass-panel flex items-center justify-center text-gray-200 group-hover:text-[#e5b45f] group-hover:border-[#e5b45f]/40 transition-all">
-            {shareCopied ? (
+            {isGeneratingStory ? (
+              <div className="w-4 h-4 border-2 border-[#e5b45f] border-t-transparent rounded-full animate-spin" />
+            ) : shareCopied ? (
               <Check className="w-5 h-5 text-emerald-400" />
             ) : (
               <Share2 className="w-5 h-5" />
             )}
           </div>
           <span className={`text-[10px] font-semibold transition-colors ${shareCopied ? 'text-emerald-400' : 'text-gray-400 group-hover:text-white'}`}>
-            {shareCopied ? 'Copiado' : 'Compartir'}
+            {isGeneratingStory ? 'Creando...' : shareCopied ? '¡Listo!' : 'Historia'}
           </span>
         </button>
       </div>
@@ -968,12 +1037,35 @@ export default function PublicPlayer({ onOpenRequestModal }: PublicPlayerProps) 
             <div className="absolute inset-0" onClick={() => setIsHistoryOpen(false)} />
             <div className="relative z-10 w-full max-w-md max-h-[80dvh] rounded-t-3xl sm:rounded-3xl glass-panel border border-white/10 shadow-2xl flex flex-col overflow-hidden pb-6 sm:pb-0">
               <div className="w-10 h-1 bg-white/20 rounded-full mx-auto mt-2.5 sm:hidden" />
-              <div className="flex items-center justify-between px-5 py-3.5 border-b border-white/[0.07]">
-                <div className="flex items-center gap-2">
-                  <History className="w-4 h-4 text-[#e5b45f]" />
-                  <h3 className="font-display text-sm font-bold text-white uppercase tracking-wider">
-                    Recién Sonó
-                  </h3>
+              <div className="flex items-center justify-between px-4 py-3 border-b border-white/[0.07]">
+                <div className="flex items-center gap-1 bg-white/5 p-1 rounded-xl border border-white/5">
+                  <button
+                    type="button"
+                    onClick={() => setHistoryTab('recent')}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                      historyTab === 'recent'
+                        ? 'bg-[#e5b45f] text-black'
+                        : 'text-gray-400 hover:text-white'
+                    }`}
+                  >
+                    <History className="w-3.5 h-3.5" />
+                    <span>Recién Sonó</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHistoryTab('top');
+                      fetchTopSongs().then(setTopSongs).catch(() => {});
+                    }}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                      historyTab === 'top'
+                        ? 'bg-[#e5b45f] text-black'
+                        : 'text-gray-400 hover:text-white'
+                    }`}
+                  >
+                    <Trophy className="w-3.5 h-3.5" />
+                    <span>Top 5</span>
+                  </button>
                 </div>
                 <button
                   type="button"
@@ -985,7 +1077,37 @@ export default function PublicPlayer({ onOpenRequestModal }: PublicPlayerProps) 
               </div>
 
               <div className="flex-1 overflow-y-auto p-3.5 space-y-2">
-                {recentTracks.length === 0 ? (
+                {historyTab === 'top' ? (
+                  topSongs.length === 0 ? (
+                    <div className="py-10 text-center text-xs text-gray-400">
+                      Toca el corazón ❤️ junto a tu canción favorita para armar el Top 5 de Radio Nexo.
+                    </div>
+                  ) : (
+                    topSongs.slice(0, 5).map((song, idx) => (
+                      <div
+                        key={song.key}
+                        className="flex items-center gap-3 p-2.5 rounded-2xl bg-white/[0.04] border border-white/[0.06]"
+                      >
+                        <span className="w-6 text-center font-display text-sm font-black text-[#e5b45f] shrink-0">
+                          #{idx + 1}
+                        </span>
+                        <img
+                          src={song.artworkUrl || '/cover_default.webp'}
+                          alt={song.title}
+                          className="w-11 h-11 rounded-xl object-cover shrink-0 border border-white/10"
+                        />
+                        <div className="flex-1 min-w-0">
+                          <p className="text-xs font-bold text-white truncate">{song.title}</p>
+                          <p className="text-[11px] text-gray-400 truncate">{song.artist}</p>
+                        </div>
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-500/15 border border-rose-400/35 text-rose-300 text-[10px] font-bold shrink-0">
+                          <Heart className="w-3 h-3 fill-current" />
+                          {song.likes}
+                        </span>
+                      </div>
+                    ))
+                  )
+                ) : recentTracks.length === 0 ? (
                   <div className="py-10 text-center text-xs text-gray-400">
                     Las canciones que vayan sonando en vivo aparecerán aquí automáticamente.
                   </div>
