@@ -651,8 +651,8 @@ export default function NexoRadioPublicPage() {
       {/* ========================================================= */}
       {/* NATIVE MOBILE BOTTOM TAB BAR (FIXED TO VIEWPORT BOTTOM) */}
       {/* ========================================================= */}
-      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-50 bg-[#080a0f]/95 backdrop-blur-2xl border-t border-white/[0.09] pb-safe shadow-[0_-8px_30px_rgba(0,0,0,0.65)]">
-        <div className="grid grid-cols-4 items-center px-2 pt-2 pb-1">
+      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-50 bg-[#090b10]/85 backdrop-blur-2xl border-t border-white/[0.09] pb-safe shadow-[0_-8px_30px_rgba(0,0,0,0.65)]">
+        <div className="grid grid-cols-4 items-center px-2 pt-2 pb-0.5">
           <button
             type="button"
             onClick={() => {
