@@ -666,7 +666,7 @@ export default function PublicPlayer({ onOpenRequestModal }: PublicPlayerProps) 
 
       {/* Top Live Status Badge + Animated Equalizer */}
       <div
-        className={`mb-4 sm:mb-5 inline-flex items-center gap-2.5 px-4 py-1.5 rounded-full border backdrop-blur-xl transition-all z-10 ${
+        className={`mb-3 sm:mb-5 inline-flex items-center gap-2.5 px-4 py-1.5 rounded-full border backdrop-blur-xl transition-all z-10 ${
           isDjLive || liveDjName
             ? 'border-rose-500/40 bg-rose-500/12 shadow-[0_0_24px_rgba(244,63,94,0.18)]'
             : 'border-[#e5b45f]/35 bg-[#e5b45f]/10 shadow-[0_0_24px_rgba(229,180,95,0.12)]'
@@ -741,7 +741,7 @@ export default function PublicPlayer({ onOpenRequestModal }: PublicPlayerProps) 
           type="button"
           onClick={handleTogglePlayWithHaptic}
           aria-label={isPlaying ? 'Pausar transmisión' : 'Reproducir en vivo'}
-          className="relative w-48 h-48 sm:w-60 sm:h-60 rounded-full p-[3px] bg-gradient-to-tr from-[#9e7027] via-[#f5cd82] to-[#7c5318] shadow-[0_20px_60px_rgba(0,0,0,0.75),0_0_40px_rgba(229,180,95,0.22)] cursor-pointer active:scale-[0.98] transition-transform"
+          className="relative w-44 h-44 sm:w-60 sm:h-60 rounded-full p-[3px] bg-gradient-to-tr from-[#9e7027] via-[#f5cd82] to-[#7c5318] shadow-[0_20px_60px_rgba(0,0,0,0.75),0_0_40px_rgba(229,180,95,0.22)] cursor-pointer active:scale-[0.98] transition-transform"
         >
           <div
             className={`w-full h-full rounded-full overflow-hidden relative bg-[#090a0d] ${
@@ -766,7 +766,7 @@ export default function PublicPlayer({ onOpenRequestModal }: PublicPlayerProps) 
       </div>
 
       {/* Crisp Typography Track Metadata (Clean Hierarchy Below Disc) */}
-      <div className="text-center mt-4 sm:mt-5 z-10 w-full max-w-md px-2">
+      <div className="text-center mt-3 sm:mt-5 z-10 w-full max-w-md px-2">
         <h2
           className={`font-display text-2xl sm:text-3xl font-bold tracking-tight truncate leading-tight ${
             isDjLive ? 'text-white' : 'text-white'
@@ -786,7 +786,7 @@ export default function PublicPlayer({ onOpenRequestModal }: PublicPlayerProps) 
       )}
 
       {/* Primary Native Transport Controls (Request | Play/Pause | Share) */}
-      <div className="flex items-center justify-center gap-6 sm:gap-8 mt-5 sm:mt-6 z-10">
+      <div className="flex items-center justify-center gap-6 sm:gap-8 mt-4 sm:mt-6 z-10">
         {/* Pedir Canción */}
         <button
           type="button"
@@ -845,7 +845,7 @@ export default function PublicPlayer({ onOpenRequestModal }: PublicPlayerProps) 
       </div>
 
       {/* Sleek Volume + Sleep Timer Row */}
-      <div className="mt-5 flex items-center justify-center gap-2.5 w-full max-w-xs z-10">
+      <div className="mt-4 sm:mt-5 flex items-center justify-center gap-2 w-full max-w-xs z-10">
         <div className="flex-1 flex items-center gap-2 px-3 py-2 rounded-full glass-panel-subtle">
           <button
             type="button"

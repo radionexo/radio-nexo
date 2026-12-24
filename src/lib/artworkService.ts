@@ -67,21 +67,22 @@ export async function resolveTrackArtwork(title: string, artist: string): Promis
   }
 
   try {
-    const url = `https://itunes.apple.com/search?term=${encodeURIComponent(query)}&media=music&entity=song&limit=1`;
-    const res = await fetch(url, { signal: AbortSignal.timeout(3500) });
-    if (!res.ok) return DEFAULT_COVER;
-    const data = await res.json();
-    const rawArt: string | undefined = data?.results?.[0]?.artworkUrl100;
-    if (rawArt) {
-      const hdArt = rawArt.replace(/100x100bb/i, '600x600bb');
-      memoryCache.set(cacheKey, hdArt);
-      saveArtworkCache();
-      return hdArt;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4500);
+    const res = await fetch(`/api/artwork?q=${encodeURIComponent(query)}`, {
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (res.ok) {
+      const data = await res.json();
+      if (data?.artworkUrl && typeof data.artworkUrl === 'string') {
+        memoryCache.set(cacheKey, data.artworkUrl);
+        saveArtworkCache();
+        return data.artworkUrl;
+      }
     }
   } catch {}
 
-  memoryCache.set(cacheKey, DEFAULT_COVER);
-  saveArtworkCache();
   return DEFAULT_COVER;
 }
 
