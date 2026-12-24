@@ -6,6 +6,7 @@ import { radioStore } from '@/lib/radioStore';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import { reactionsBus, ReactionEmoji, LiveReactionEvent } from '@/lib/reactionsBus';
 import { liveInteractiveBus, OnAirDedication } from '@/lib/liveInteractiveBus';
+import { publicPlayerBus } from '@/lib/publicPlayerBus';
 import { StationState } from '@/lib/types';
 
 const VOLUME_STORAGE_KEY = 'nexo_listener_volume_v1';
@@ -494,10 +495,29 @@ export default function PublicPlayer({ onOpenRequestModal }: PublicPlayerProps) 
     stationState.current_song_title === 'DJ EN VIVO'
   );
 
+  // Sync live state & Play/Pause trigger with Mobile Floating Mini-Player
+  const togglePlayRef = useRef(togglePlay);
+  togglePlayRef.current = togglePlay;
+
+  useEffect(() => {
+    publicPlayerBus.registerToggleHandler(() => togglePlayRef.current());
+    return () => publicPlayerBus.registerToggleHandler(null);
+  }, []);
+
+  useEffect(() => {
+    publicPlayerBus.publish({
+      isPlaying,
+      isLoading,
+      title: displayTitle,
+      subtitle: displaySubtitle,
+      liveDjName,
+    });
+  }, [isPlaying, isLoading, displayTitle, displaySubtitle, liveDjName]);
+
   return (
-    <div className="relative flex flex-col items-center justify-center w-full max-w-2xl mx-auto px-4 py-1 sm:py-2">
+    <div className="relative flex flex-col items-center justify-center w-full max-w-xl mx-auto px-4 py-1 sm:py-2 select-none">
       {/* Floating Live Reactions Overlay */}
-      <div className="pointer-events-none fixed sm:absolute inset-x-0 bottom-24 sm:bottom-16 h-56 overflow-hidden z-30">
+      <div className="pointer-events-none fixed sm:absolute inset-x-0 bottom-28 sm:bottom-16 h-56 overflow-hidden z-30">
         {floatingReactions.map((r) => (
           <span
             key={r.id}
@@ -511,8 +531,8 @@ export default function PublicPlayer({ onOpenRequestModal }: PublicPlayerProps) 
 
       {/* On-Air Highlighted Dedication Banner (Controlled from DJ Studio) */}
       {onAirDedication && (
-        <div className="mb-2 z-20 w-full max-w-md px-3.5 py-2.5 rounded-2xl bg-gradient-to-r from-[#e5b45f]/25 via-[#18140d]/95 to-[#e5b45f]/20 border border-[#e5b45f]/60 shadow-2xl shadow-[#e5b45f]/20 backdrop-blur-xl animate-in fade-in slide-in-from-top-3 duration-300 text-center">
-          <div className="flex items-center justify-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-[#e5b45f] mb-0.5">
+        <div className="mb-3 z-20 w-full max-w-md px-4 py-2.5 rounded-2xl bg-gradient-to-r from-[#e5b45f]/25 via-[#14110b]/95 to-[#e5b45f]/20 border border-[#e5b45f]/50 shadow-2xl shadow-[#e5b45f]/15 backdrop-blur-xl animate-in fade-in slide-in-from-top-3 duration-300 text-center">
+          <div className="flex items-center justify-center gap-1.5 text-[10px] font-extrabold uppercase tracking-widest text-[#e5b45f] mb-0.5">
             <Sparkles className="w-3 h-3 animate-pulse" />
             <span>Dedicatoria al Aire · De {onAirDedication.from}</span>
             <Sparkles className="w-3 h-3 animate-pulse" />
@@ -528,133 +548,200 @@ export default function PublicPlayer({ onOpenRequestModal }: PublicPlayerProps) 
         </div>
       )}
 
-      {/* Vinyl Aura & Rotating Center Disc */}
-      <div className="relative flex items-center justify-center my-2 sm:my-3 group">
-        {/* Radial Dotted Audio Glow Ring */}
+      {/* Top Live Status Badge + Animated Equalizer */}
+      <div
+        className={`mb-4 sm:mb-5 inline-flex items-center gap-2.5 px-4 py-1.5 rounded-full border backdrop-blur-xl transition-all z-10 ${
+          isDjLive || liveDjName
+            ? 'border-rose-500/40 bg-rose-500/12 shadow-[0_0_24px_rgba(244,63,94,0.18)]'
+            : 'border-[#e5b45f]/35 bg-[#e5b45f]/10 shadow-[0_0_24px_rgba(229,180,95,0.12)]'
+        }`}
+      >
+        {isPlaying ? (
+          <span className="flex items-end gap-[2.5px] h-3">
+            <span className={`w-[2.5px] h-full rounded-full eq-bar eq-bar-1 ${isDjLive || liveDjName ? 'bg-rose-400' : 'bg-[#e5b45f]'}`} />
+            <span className={`w-[2.5px] h-full rounded-full eq-bar eq-bar-2 ${isDjLive || liveDjName ? 'bg-rose-400' : 'bg-[#e5b45f]'}`} />
+            <span className={`w-[2.5px] h-full rounded-full eq-bar eq-bar-3 ${isDjLive || liveDjName ? 'bg-rose-400' : 'bg-[#e5b45f]'}`} />
+            <span className={`w-[2.5px] h-full rounded-full eq-bar eq-bar-4 ${isDjLive || liveDjName ? 'bg-rose-400' : 'bg-[#e5b45f]'}`} />
+          </span>
+        ) : (
+          <span className="relative flex h-2 w-2">
+            <span
+              className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${
+                isDjLive || liveDjName ? 'bg-rose-500' : 'bg-[#e5b45f]'
+              }`}
+            />
+            <span
+              className={`relative inline-flex rounded-full h-2 w-2 ${
+                isDjLive || liveDjName ? 'bg-rose-500' : 'bg-[#e5b45f]'
+              }`}
+            />
+          </span>
+        )}
+        <span
+          className={`text-[10px] sm:text-[11px] font-extrabold tracking-[0.16em] uppercase ${
+            isDjLive || liveDjName ? 'text-rose-300' : 'text-[#e5b45f]'
+          }`}
+        >
+          {liveDjName
+            ? `AL AIRE · 🎧 ${liveDjName}`
+            : isDjLive
+            ? 'EN VIVO · AL AIRE'
+            : 'RADIO NEXO · SEÑAL HD'}
+        </span>
+      </div>
+
+      {/* Museum-Grade Studio Vinyl / Artwork Stage */}
+      <div className="relative flex items-center justify-center my-1 sm:my-2 group">
+        {/* Soft Dynamic Ambient Halo */}
         <div
-          className={`absolute w-60 h-60 sm:w-72 sm:h-72 lg:w-80 lg:h-80 rounded-full border border-dashed border-[#e5b45f]/25 transition-all duration-1000 ${
-            isPlaying ? 'animate-pulse-gold scale-105' : 'opacity-30 scale-95'
+          className={`absolute w-64 h-64 sm:w-80 sm:h-80 rounded-full blur-3xl transition-all duration-1000 pointer-events-none ${
+            isPlaying
+              ? 'bg-gradient-to-tr from-[#e5b45f]/25 via-[#f43f5e]/12 to-[#e5b45f]/20 opacity-100 scale-105'
+              : 'bg-[#e5b45f]/10 opacity-40 scale-95'
           }`}
         />
 
-        {/* Ambient Warm Golden Aura */}
+        {/* Subtle Orbital Studio Ring */}
         <div
-          className={`absolute w-52 h-52 sm:w-64 sm:h-64 lg:w-72 lg:h-72 rounded-full bg-[#e5b45f]/15 blur-2xl transition-opacity duration-700 ${
-            isPlaying ? 'opacity-100' : 'opacity-20'
+          className={`absolute w-[232px] h-[232px] sm:w-[286px] sm:h-[286px] rounded-full border border-white/[0.07] transition-transform duration-1000 ${
+            isPlaying ? 'scale-100' : 'scale-95 opacity-60'
+          }`}
+        />
+        <div
+          className={`absolute w-[214px] h-[214px] sm:w-[266px] sm:h-[266px] rounded-full border border-dashed border-[#e5b45f]/30 transition-all duration-700 ${
+            isPlaying ? 'animate-spin-slow opacity-90' : 'opacity-25'
           }`}
         />
 
-        {/* Dotted Accent Ring */}
-        <div className="absolute w-[200px] h-[200px] sm:w-[250px] sm:h-[250px] lg:w-[270px] lg:h-[270px] rounded-full border border-[#e5b45f]/30 flex items-center justify-center">
-          <div className="w-full h-full rounded-full border border-dotted border-[#e5b45f]/40 animate-spin-slow" />
-        </div>
-
-        {/* Outer Golden Border Rim */}
-        <div className="relative w-44 h-44 sm:w-56 sm:h-56 lg:w-64 lg:h-64 rounded-full p-1.5 bg-gradient-to-tr from-[#d9a149] via-[#f3c87a] to-[#966b26] shadow-2xl shadow-[#e5b45f]/30">
-          {/* Inner Disc / Cover Art Container */}
+        {/* Metallic Gold Bezel + Rotating Disc */}
+        <button
+          type="button"
+          onClick={togglePlay}
+          aria-label={isPlaying ? 'Pausar transmisión' : 'Reproducir en vivo'}
+          className="relative w-48 h-48 sm:w-60 sm:h-60 rounded-full p-[3px] bg-gradient-to-tr from-[#9e7027] via-[#f5cd82] to-[#7c5318] shadow-[0_20px_60px_rgba(0,0,0,0.75),0_0_40px_rgba(229,180,95,0.22)] cursor-pointer active:scale-[0.98] transition-transform"
+        >
           <div
-            className={`w-full h-full rounded-full overflow-hidden relative shadow-inner bg-black ${
+            className={`w-full h-full rounded-full overflow-hidden relative bg-[#090a0d] ${
               isPlaying ? 'animate-spin-slow' : ''
             }`}
           >
             <img
               src="/cover_default.webp"
               alt="Radio Nexo En Vivo"
-              className="w-full h-full object-cover object-center filter brightness-90 contrast-105"
+              className="w-full h-full object-cover object-center brightness-95 contrast-105"
             />
-            {/* Dark vinyl grooves overlay */}
-            <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-black/30 pointer-events-none" />
+            {/* Specular Vinyl Groove Sheen */}
+            <div className="absolute inset-0 rounded-full bg-[radial-gradient(circle_at_30%_25%,rgba(255,255,255,0.18),transparent_55%),radial-gradient(circle_at_center,transparent_58%,rgba(0,0,0,0.55)_100%)] pointer-events-none" />
 
-            {/* Center vinyl spindle */}
-            <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-7 h-7 sm:w-9 sm:h-9 rounded-full bg-gradient-to-br from-neutral-800 to-black border-2 border-[#e5b45f]/60 shadow-lg flex items-center justify-center">
-              <div className="w-2 h-2 rounded-full bg-[#e5b45f]" />
-            </div>
-
-            {/* Disc Center Typography */}
-            <div className="absolute inset-0 flex flex-col items-center justify-center text-center p-3 pointer-events-none">
-              <span className="text-[9px] sm:text-[11px] font-semibold tracking-widest uppercase text-white/90 drop-shadow-md">
-                RADIO NEXO
-              </span>
-              <span className="text-xs sm:text-base font-bold tracking-wider uppercase text-white drop-shadow-lg truncate max-w-[85%]">
-                {displayTitle}
-              </span>
+            {/* Precision Center Spindle */}
+            <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-gradient-to-br from-[#1a1d26] to-[#07080b] border-2 border-[#e5b45f]/70 shadow-xl flex items-center justify-center">
+              <div className="w-2.5 h-2.5 rounded-full bg-[#e5b45f] shadow-[0_0_8px_rgba(229,180,95,0.9)]" />
             </div>
           </div>
-        </div>
+        </button>
       </div>
 
-      {/* Station Live Metadata Display */}
-      <div className="text-center mt-1 sm:mt-2 z-10 px-2">
-        <div className="flex items-center justify-center gap-2">
-          {isDjLive && (
-            <span className="relative flex h-3 w-3 shrink-0">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-500 opacity-75" />
-              <span className="relative inline-flex rounded-full h-3 w-3 bg-rose-500" />
-            </span>
-          )}
-          <h2
-            className={`text-xl sm:text-3xl font-bold tracking-tight drop-shadow-md truncate max-w-lg ${
-              isDjLive ? 'text-rose-400 font-black' : 'text-white'
-            }`}
-          >
-            {displayTitle}
-          </h2>
-        </div>
-        <p className="text-xs sm:text-sm font-medium text-[#e5b45f] mt-0.5 tracking-wide">
+      {/* Crisp Typography Track Metadata (Clean Hierarchy Below Disc) */}
+      <div className="text-center mt-4 sm:mt-5 z-10 w-full max-w-md px-2">
+        <h2
+          className={`font-display text-2xl sm:text-3xl font-bold tracking-tight truncate leading-tight ${
+            isDjLive ? 'text-white' : 'text-white'
+          }`}
+        >
+          {displayTitle}
+        </h2>
+        <p className="text-xs sm:text-sm font-medium text-[#e5b45f] mt-1 tracking-wide truncate">
           {displaySubtitle}
         </p>
       </div>
 
       {statusNotice && (
-        <div className="mt-2 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[11px] font-medium z-10">
+        <div className="mt-2.5 px-3.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/35 text-amber-200 text-[11px] font-medium z-10">
           {statusNotice}
         </div>
       )}
 
-      {/* Primary Player Controls */}
-      <div className="flex items-center justify-center gap-5 sm:gap-7 mt-3 sm:mt-4 z-10">
-        {/* Big Glowing Play / Pause Button */}
+      {/* Primary Native Transport Controls (Request | Play/Pause | Share) */}
+      <div className="flex items-center justify-center gap-6 sm:gap-8 mt-5 sm:mt-6 z-10">
+        {/* Pedir Canción */}
         <button
+          type="button"
+          onClick={onOpenRequestModal}
+          className="flex flex-col items-center gap-1.5 group cursor-pointer active:scale-90 transition-transform"
+          title="Pedir una canción a la cabina"
+          aria-label="Pedir canción"
+        >
+          <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-full glass-panel flex items-center justify-center text-gray-200 group-hover:text-[#e5b45f] group-hover:border-[#e5b45f]/40 transition-all">
+            <Music2 className="w-5 h-5" />
+          </div>
+          <span className="text-[10px] font-semibold text-gray-400 group-hover:text-white transition-colors">
+            Pedir
+          </span>
+        </button>
+
+        {/* Centerpiece Tactile Play / Pause */}
+        <button
+          type="button"
           onClick={togglePlay}
           aria-label={isPlaying ? 'Pausar transmisión' : 'Escuchar en vivo'}
-          className={`w-14 h-14 sm:w-16 sm:h-16 rounded-full flex items-center justify-center transition-all duration-300 transform active:scale-95 cursor-pointer ${
+          className={`w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-full flex items-center justify-center transition-all duration-300 active:scale-90 cursor-pointer ${
             isPlaying
-              ? 'bg-[#e5b45f] text-black shadow-lg shadow-[#e5b45f]/40 ring-4 ring-[#e5b45f]/20 scale-105'
-              : 'bg-gradient-to-tr from-[#d9a149] to-[#f3c87a] text-black shadow-xl shadow-[#e5b45f]/30 hover:scale-105'
+              ? 'bg-gradient-to-tr from-[#d9a149] via-[#f5cd82] to-[#e5b45f] text-black shadow-[0_0_38px_rgba(229,180,95,0.5)] ring-4 ring-[#e5b45f]/20'
+              : 'bg-gradient-to-tr from-[#d9a149] to-[#f5cd82] text-black shadow-[0_12px_35px_rgba(229,180,95,0.35)] hover:scale-105'
           }`}
         >
           {isLoading ? (
-            <div className="w-6 h-6 border-2 border-black border-t-transparent rounded-full animate-spin" />
+            <div className="w-7 h-7 border-[3px] border-black border-t-transparent rounded-full animate-spin" />
           ) : isPlaying ? (
-            <Pause className="w-6 h-6 sm:w-7 sm:h-7 fill-current" />
+            <Pause className="w-7 h-7 sm:w-8 sm:h-8 fill-current" />
           ) : (
-            <Play className="w-6 h-6 sm:w-7 sm:h-7 fill-current ml-0.5" />
+            <Play className="w-7 h-7 sm:w-8 sm:h-8 fill-current ml-1" />
           )}
         </button>
 
-        {/* Volume Control Pill: Full slider on Desktop/Android, native Mute pill on iOS */}
-        <div className="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1.5 rounded-full bg-black/40 border border-white/10 backdrop-blur-md transition-all shadow-md">
+        {/* Compartir */}
+        <button
+          type="button"
+          onClick={handleShareRadio}
+          className="flex flex-col items-center gap-1.5 group cursor-pointer active:scale-90 transition-transform"
+          title="Compartir Radio Nexo"
+          aria-label="Compartir radio"
+        >
+          <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-full glass-panel flex items-center justify-center text-gray-200 group-hover:text-[#e5b45f] group-hover:border-[#e5b45f]/40 transition-all">
+            {shareCopied ? (
+              <Check className="w-5 h-5 text-emerald-400" />
+            ) : (
+              <Share2 className="w-5 h-5" />
+            )}
+          </div>
+          <span className={`text-[10px] font-semibold transition-colors ${shareCopied ? 'text-emerald-400' : 'text-gray-400 group-hover:text-white'}`}>
+            {shareCopied ? 'Copiado' : 'Compartir'}
+          </span>
+        </button>
+      </div>
+
+      {/* Sleek Volume + Sleep Timer Row */}
+      <div className="mt-5 flex items-center justify-center gap-2.5 w-full max-w-xs z-10">
+        <div className="flex-1 flex items-center gap-2 px-3 py-2 rounded-full glass-panel-subtle">
           <button
             type="button"
             onClick={handleToggleMute}
-            className={`flex items-center gap-1.5 p-1.5 rounded-full transition-all duration-200 active:scale-90 cursor-pointer ${
-              isMuted || volume === 0
-                ? 'text-rose-400 bg-rose-500/10'
-                : 'text-gray-300 hover:text-white hover:bg-white/10'
+            className={`flex items-center gap-1.5 rounded-full transition-all active:scale-90 cursor-pointer ${
+              isMuted || volume === 0 ? 'text-rose-400' : 'text-[#e5b45f]'
             }`}
             title={isMuted ? 'Activar sonido' : 'Silenciar'}
             aria-label={isMuted ? 'Activar sonido' : 'Silenciar'}
           >
             {isMuted || volume === 0 ? (
-              <VolumeX className="w-4 h-4 sm:w-5 sm:h-5 text-rose-400" />
+              <VolumeX className="w-4 h-4" />
             ) : volume < 0.5 && !isIOSDevice ? (
-              <Volume1 className="w-4 h-4 sm:w-5 sm:h-5 text-[#e5b45f]" />
+              <Volume1 className="w-4 h-4" />
             ) : (
-              <Volume2 className="w-4 h-4 sm:w-5 sm:h-5 text-[#e5b45f]" />
+              <Volume2 className="w-4 h-4" />
             )}
             {isIOSDevice && (
-              <span className="text-[11px] font-semibold pr-1 select-none">
-                {isMuted ? 'Silenciado' : 'Sonido'}
+              <span className="text-[11px] font-semibold text-gray-200">
+                {isMuted ? 'Silenciado' : 'Sonido Activo'}
               </span>
             )}
           </button>
@@ -668,115 +755,42 @@ export default function PublicPlayer({ onOpenRequestModal }: PublicPlayerProps) 
                 step="0.01"
                 value={isMuted ? 0 : volume}
                 onChange={(e) => handleVolumeChange(parseFloat(e.target.value))}
-                className="w-16 sm:w-24 accent-[#e5b45f] h-1.5 bg-white/20 rounded-lg cursor-pointer transition-all hover:bg-white/30"
+                className="flex-1 accent-[#e5b45f] h-1 bg-white/15 rounded-full cursor-pointer"
                 title={`Volumen: ${Math.round((isMuted ? 0 : volume) * 100)}%`}
                 aria-label="Control de volumen"
               />
-
-              <span className="text-[10px] sm:text-[11px] font-mono text-gray-300 w-7 text-right select-none font-medium">
+              <span className="text-[10px] font-mono text-gray-400 w-7 text-right">
                 {Math.round((isMuted ? 0 : volume) * 100)}%
               </span>
             </>
           )}
         </div>
-      </div>
 
-      {/* Live Badge Status, Song Request & Share Buttons */}
-      <div className="mt-3 sm:mt-4 flex flex-wrap items-center justify-center gap-2 z-10">
-        <div
-          className={`inline-flex items-center gap-2 px-3.5 py-1 rounded-full border backdrop-blur-md transition-all ${
-            isDjLive
-              ? 'border-rose-500/60 bg-rose-500/15 shadow-sm shadow-rose-500/30'
-              : 'border-[#e5b45f]/40 bg-[#e5b45f]/10'
-          }`}
-        >
-          <span className="relative flex h-2 w-2">
-            <span
-              className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${
-                isDjLive ? 'bg-rose-500' : 'bg-[#e5b45f]'
-              }`}
-            />
-            <span
-              className={`relative inline-flex rounded-full h-2 w-2 ${
-                isDjLive ? 'bg-rose-500' : 'bg-[#e5b45f]'
-              }`}
-            />
-          </span>
-          <span
-            className={`text-[11px] font-bold tracking-wider uppercase ${
-              isDjLive || liveDjName ? 'text-rose-400' : 'text-[#e5b45f]'
-            }`}
-          >
-            {liveDjName
-              ? `🔴 AL AIRE · 🎧 ${liveDjName}`
-              : isDjLive
-              ? '🔴 AL AIRE'
-              : 'EN VIVO · RADIO NEXO'}
-          </span>
-        </div>
-
-        {/* Button to open Request Modal */}
-        <button
-          type="button"
-          onClick={onOpenRequestModal}
-          className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full border border-[#e5b45f]/40 bg-gradient-to-r from-[#e5b45f]/20 to-[#f3c87a]/20 hover:from-[#e5b45f]/30 hover:to-[#f3c87a]/30 text-white hover:text-[#e5b45f] text-[11px] font-semibold tracking-wide transition-all transform active:scale-95 shadow-md shadow-[#e5b45f]/10 cursor-pointer"
-          title="Pedir una canción a la cabina de Radio Nexo"
-          aria-label="Pedir canción"
-        >
-          <Music2 className="w-3 h-3 text-[#e5b45f]" />
-          <span>Pedir canción</span>
-        </button>
-
-        {/* Share Radio Button */}
-        <button
-          type="button"
-          onClick={handleShareRadio}
-          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-white/15 bg-white/5 hover:bg-white/15 text-gray-200 hover:text-white text-[11px] font-semibold transition-all transform active:scale-95 cursor-pointer"
-          title="Compartir Radio Nexo con tus amigos"
-          aria-label="Compartir radio"
-        >
-          {shareCopied ? (
-            <>
-              <Check className="w-3 h-3 text-emerald-400" />
-              <span className="text-emerald-300">¡Enlace copiado!</span>
-            </>
-          ) : (
-            <>
-              <Share2 className="w-3 h-3 text-[#e5b45f]" />
-              <span>Compartir</span>
-            </>
-          )}
-        </button>
-
-        {/* Sleep Timer Button (15 / 30 / 60 min) */}
+        {/* Sleep Timer Pill */}
         <button
           type="button"
           onClick={handleCycleSleepTimer}
-          className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-[11px] font-semibold transition-all transform active:scale-95 cursor-pointer ${
+          className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-full border text-[11px] font-semibold transition-all active:scale-95 cursor-pointer shrink-0 ${
             sleepSecondsLeft !== null
-              ? 'border-indigo-400/60 bg-indigo-500/20 text-indigo-200 shadow-sm shadow-indigo-500/20'
-              : 'border-white/15 bg-white/5 hover:bg-white/15 text-gray-300 hover:text-white'
+              ? 'border-indigo-400/60 bg-indigo-500/20 text-indigo-200'
+              : 'border-white/10 bg-white/[0.04] hover:bg-white/10 text-gray-300'
           }`}
-          title={
-            sleepSecondsLeft !== null
-              ? 'Temporizador activo (toca para cambiar 15 / 30 / 60 min o desactivar)'
-              : 'Temporizador de sueño (apagar la radio automáticamente en 15, 30 o 60 min)'
-          }
+          title="Temporizador de sueño (15 / 30 / 60 min)"
           aria-label="Temporizador de sueño"
         >
-          <Moon className={`w-3 h-3 ${sleepSecondsLeft !== null ? 'text-indigo-300' : 'text-[#e5b45f]'}`} />
+          <Moon className={`w-3.5 h-3.5 ${sleepSecondsLeft !== null ? 'text-indigo-300' : 'text-[#e5b45f]'}`} />
           <span>{sleepSecondsLeft !== null ? formatSleepCountdown(sleepSecondsLeft) : 'Dormir'}</span>
         </button>
       </div>
 
-      {/* Interactive Live Reactions Bar */}
-      <div className="mt-2.5 flex items-center justify-center gap-1.5 px-2.5 py-1 rounded-full bg-black/35 border border-white/10 backdrop-blur-md z-10">
+      {/* Interactive Live Reactions Dock */}
+      <div className="mt-3.5 flex items-center justify-center gap-1.5 px-3 py-1 rounded-full glass-panel-subtle z-10">
         {REACTION_EMOJIS.map((emoji) => (
           <button
             key={emoji}
             type="button"
             onClick={() => reactionsBus.send(emoji)}
-            className="w-8 h-8 rounded-full flex items-center justify-center text-base hover:bg-white/10 hover:scale-125 active:scale-90 transition-all cursor-pointer select-none"
+            className="w-9 h-9 rounded-full flex items-center justify-center text-base hover:bg-white/10 hover:scale-125 active:scale-90 transition-all cursor-pointer"
             title={`Enviar reacción ${emoji}`}
             aria-label={`Enviar reacción ${emoji}`}
           >

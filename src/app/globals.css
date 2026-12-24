@@ -2,79 +2,104 @@
 
 @layer base {
   :root {
-    --background: #090a0d;
-    --foreground: #f3f4f6;
+    --background: #050608;
+    --foreground: #f4f5f7;
     --nexo-gold: #e5b45f;
-    --nexo-gold-hover: #f3c87a;
-    --nexo-gold-glow: rgba(229, 180, 95, 0.35);
-    --nexo-dark-card: rgba(17, 19, 24, 0.78);
+    --nexo-gold-hover: #f5cd82;
+    --nexo-gold-glow: rgba(229, 180, 95, 0.38);
+    --nexo-dark-card: rgba(14, 16, 22, 0.8);
     --nexo-dark-card-border: rgba(255, 255, 255, 0.08);
-    --nexo-dark-surface: #0e1014;
-    --nexo-live-red: #ef4444;
-    --nexo-live-red-glow: rgba(239, 68, 68, 0.4);
+    --nexo-dark-surface: #0b0d12;
+    --nexo-live-red: #f43f5e;
+    --nexo-live-red-glow: rgba(244, 63, 94, 0.45);
   }
 
+  html,
   body {
-    background-color: #08090c;
-    color: #f3f4f6;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    background-color: #050608;
+    color: #f4f5f7;
+    font-family: var(--font-jakarta), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     overflow-x: hidden;
+    overscroll-behavior-y: none;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
   }
+
+  button,
+  a {
+    touch-action: manipulation;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display), var(--font-jakarta), sans-serif;
+}
+
+/* Native iOS / Android Safe-Area Helpers */
+.pt-safe {
+  padding-top: max(env(safe-area-inset-top, 0px), 0px);
+}
+.pb-safe {
+  padding-bottom: max(env(safe-area-inset-bottom, 0px), 8px);
+}
+.h-dvh-app {
+  height: 100vh;
+  height: 100dvh;
 }
 
 /* Custom Scrollbars */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
 }
 ::-webkit-scrollbar-track {
-  background: rgba(14, 16, 20, 0.6);
+  background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(229, 180, 95, 0.25);
+  background: rgba(229, 180, 95, 0.22);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(229, 180, 95, 0.5);
+  background: rgba(229, 180, 95, 0.48);
 }
 
-/* Gold Glow Utilities */
-.gold-glow {
-  box-shadow: 0 0 25px rgba(229, 180, 95, 0.35);
-}
-
-.gold-glow-sm {
-  box-shadow: 0 0 12px rgba(229, 180, 95, 0.25);
-}
-
-.gold-glow-lg {
-  box-shadow: 0 0 40px rgba(229, 180, 95, 0.45);
-}
-
-.red-glow {
-  box-shadow: 0 0 25px rgba(239, 68, 68, 0.4);
-}
-
+/* Premium Specular Glass Surfaces */
 .glass-panel {
-  background: rgba(16, 18, 23, 0.72);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background: linear-gradient(180deg, rgba(18, 21, 29, 0.82) 0%, rgba(11, 13, 18, 0.88) 100%);
+  backdrop-filter: blur(22px) saturate(140%);
+  -webkit-backdrop-filter: blur(22px) saturate(140%);
   border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
 }
 
 .glass-panel-subtle {
-  background: rgba(22, 25, 32, 0.5);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.05);
+  background: rgba(10, 12, 17, 0.72);
+  backdrop-filter: blur(20px) saturate(135%);
+  -webkit-backdrop-filter: blur(20px) saturate(135%);
+  border: 1px solid rgba(255, 255, 255, 0.06);
 }
 
 .glass-panel-gold {
-  background: rgba(229, 180, 95, 0.08);
-  border: 1px solid rgba(229, 180, 95, 0.3);
+  background: linear-gradient(135deg, rgba(229, 180, 95, 0.14) 0%, rgba(229, 180, 95, 0.05) 100%);
+  border: 1px solid rgba(229, 180, 95, 0.32);
+  box-shadow: inset 0 1px 0 rgba(255, 232, 185, 0.16);
 }
 
-/* Vinyl Rotation Keyframes */
+.gold-glow {
+  box-shadow: 0 0 28px rgba(229, 180, 95, 0.35);
+}
+.gold-glow-sm {
+  box-shadow: 0 0 14px rgba(229, 180, 95, 0.25);
+}
+.gold-glow-lg {
+  box-shadow: 0 0 48px rgba(229, 180, 95, 0.45);
+}
+.red-glow {
+  box-shadow: 0 0 25px rgba(244, 63, 94, 0.42);
+}
+
+/* Vinyl Rotation */
 @keyframes spin-slow {
   from {
     transform: rotate(0deg);
@@ -83,25 +108,23 @@
     transform: rotate(360deg);
   }
 }
-
 .animate-spin-slow {
-  animation: spin-slow 24s linear infinite;
+  animation: spin-slow 22s linear infinite;
 }
 
-/* Audio Waveform pulse animations */
+/* Ambient Breathing Aura */
 @keyframes pulse-gold {
   0%, 100% {
-    opacity: 0.7;
+    opacity: 0.65;
     transform: scale(1);
   }
   50% {
     opacity: 1;
-    transform: scale(1.03);
+    transform: scale(1.06);
   }
 }
-
 .animate-pulse-gold {
-  animation: pulse-gold 3s ease-in-out infinite;
+  animation: pulse-gold 3.6s ease-in-out infinite;
 }
 
 @keyframes pulse-live {
@@ -112,12 +135,29 @@
     opacity: 0.4;
   }
 }
-
 .animate-pulse-live {
   animation: pulse-live 1.6s ease-in-out infinite;
 }
 
-/* Floating Live Reactions (Instagram/TikTok Live style) */
+/* Live Audio Equalizer Bars */
+@keyframes eq-bounce {
+  0%, 100% {
+    transform: scaleY(0.28);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+.eq-bar {
+  transform-origin: bottom;
+  animation: eq-bounce 0.85s ease-in-out infinite;
+}
+.eq-bar-1 { animation-delay: 0s; animation-duration: 0.72s; }
+.eq-bar-2 { animation-delay: 0.18s; animation-duration: 0.94s; }
+.eq-bar-3 { animation-delay: 0.34s; animation-duration: 0.66s; }
+.eq-bar-4 { animation-delay: 0.12s; animation-duration: 0.88s; }
+
+/* Floating Live Reactions */
 @keyframes float-reaction {
   0% {
     opacity: 0;
@@ -125,18 +165,33 @@
   }
   15% {
     opacity: 1;
-    transform: translateY(-25px) scale(1.15);
+    transform: translateY(-25px) scale(1.18);
   }
   80% {
-    opacity: 0.9;
-    transform: translateY(-145px) scale(1);
+    opacity: 0.92;
+    transform: translateY(-150px) scale(1);
   }
   100% {
     opacity: 0;
-    transform: translateY(-195px) scale(0.8);
+    transform: translateY(-200px) scale(0.82);
   }
 }
-
 .animate-float-reaction {
   animation: float-reaction 2.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Native App Splash Reveal */
+@keyframes splash-fade-out {
+  0%, 72% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.04);
+    visibility: hidden;
+  }
+}
+.animate-splash-out {
+  animation: splash-fade-out 1.05s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
