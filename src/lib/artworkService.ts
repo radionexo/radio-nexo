@@ -8,7 +8,7 @@ export interface RecentTrackItem {
   playedAt: string;
 }
 
-const ARTWORK_CACHE_KEY = 'nexo_artwork_cache_v1';
+const ARTWORK_CACHE_KEY = 'nexo_artwork_cache_v2';
 const RECENT_TRACKS_KEY = 'nexo_recent_tracks_v1';
 const DEFAULT_COVER = '/cover_default.webp';
 
@@ -26,7 +26,7 @@ function loadArtworkCache() {
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === 'object') {
         Object.entries(parsed).forEach(([k, v]) => {
-          if (typeof v === 'string') memoryCache.set(k, v);
+          if (typeof v === 'string' && v.startsWith('http')) memoryCache.set(k, v);
         });
       }
     }
