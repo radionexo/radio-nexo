@@ -84,6 +84,7 @@ export function LiveChatView({ isDj = false, onClose, hideHeader = false }: Live
   const inputRef = useRef<HTMLInputElement>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
   const isFirstLoadRef = useRef(true);
+  const checkedGiveawayMsgsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     const sync = () => {
@@ -223,6 +224,35 @@ export function LiveChatView({ isDj = false, onClose, hideHeader = false }: Live
     }
   }, [messages.length]);
 
+  // DJ / Studio Server-Side Referee: automatically checks incoming listener chat messages
+  // against the active giveaway so even listeners on older cached tabs win immediately!
+  useEffect(() => {
+    if (!isDj || !activeGiveaway || activeGiveaway.status !== 'active') return;
+    const giveawayStartMs = new Date(activeGiveaway.startedAt).getTime() - 2000;
+
+    const recentListenerMsgs = messages.slice(-10).filter((m) => {
+      if (m.is_dj) return false;
+      if (!m.id || checkedGiveawayMsgsRef.current.has(m.id)) return false;
+      const msgTime = m.created_at ? new Date(m.created_at).getTime() : Date.now();
+      return msgTime >= giveawayStartMs && /\d/.test(m.text || '');
+    });
+
+    if (!recentListenerMsgs.length) return;
+
+    (async () => {
+      for (const m of recentListenerMsgs) {
+        checkedGiveawayMsgsRef.current.add(m.id);
+        const res = await checkGiveawayGuess(m.text, m.user_name);
+        if (res.won && res.giveaway) {
+          setActiveGiveaway(res.giveaway);
+          reactionsBus.send('🎉');
+          setTimeout(() => reactionsBus.send('🔥'), 350);
+          break;
+        }
+      }
+    })();
+  }, [messages, isDj, activeGiveaway]);
+
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isDj && !chatStore.hasCustomName()) {
@@ -238,8 +268,8 @@ export function LiveChatView({ isDj = false, onClose, hideHeader = false }: Live
       setInputText('');
       scrollToBottom(true);
 
-      // Check if listener guessed the live giveaway winning number
-      if (!isDj && activeGiveaway?.status === 'active') {
+      // Check if listener guessed the live giveaway winning number (even before local poll refreshes)
+      if (!isDj && /\d/.test(text)) {
         const guessRes = await checkGiveawayGuess(text, userName);
         if (guessRes.won && guessRes.giveaway) {
           setActiveGiveaway(guessRes.giveaway);

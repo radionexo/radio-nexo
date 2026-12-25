@@ -16,25 +16,22 @@ export interface LiveGiveaway {
 export const GIVEAWAY_ROW_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 export const GIVEAWAY_ROW_NAME = '__NEXO_GIVEAWAY__';
 
-async function sha256Hex(input: string): Promise<string> {
-  if (typeof crypto !== 'undefined' && crypto.subtle) {
-    const data = new TextEncoder().encode(input);
-    const buf = await crypto.subtle.digest('SHA-256', data);
-    return Array.from(new Uint8Array(buf))
-      .map((b) => b.toString(16).padStart(2, '0'))
-      .join('');
-  }
-  // Fallback simple hash if subtle crypto unavailable
-  let h = 2166136261;
+// Pure deterministic 64-bit hex hash (100% identical across HTTPS, HTTP, iOS, Android & Desktop)
+function hashStringDeterministic(input: string): string {
+  let h1 = 0xdeadbeef ^ input.length;
+  let h2 = 0x41c6ce57 ^ input.length;
   for (let i = 0; i < input.length; i++) {
-    h ^= input.charCodeAt(i);
-    h = Math.imul(h, 16777619);
+    const ch = input.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
   }
-  return (h >>> 0).toString(16);
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (h2 >>> 0).toString(16).padStart(8, '0') + (h1 >>> 0).toString(16).padStart(8, '0');
 }
 
 export async function hashGiveawayNumber(giveawayId: string, num: number): Promise<string> {
-  return sha256Hex(`nexo_giveaway::${giveawayId}::${Math.trunc(num)}`);
+  return hashStringDeterministic(`nexo_giveaway::${giveawayId}::${Math.trunc(num)}`);
 }
 
 export async function fetchActiveGiveaway(): Promise<LiveGiveaway | null> {
