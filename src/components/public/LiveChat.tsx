@@ -24,6 +24,8 @@ import {
 import { chatStore } from '@/lib/chatStore';
 import { buildUserMessageCounts, getUserBadge, getTopChatters } from '@/lib/chatBadges';
 import { liveInteractiveBus, LivePoll } from '@/lib/liveInteractiveBus';
+import { fetchActiveGiveaway, checkGiveawayGuess, LiveGiveaway } from '@/lib/giveawayStore';
+import { reactionsBus } from '@/lib/reactionsBus';
 import { parseStickerCode, StickerMessage, StickerPicker } from '@/components/chat/ChatStickers';
 import { soundEffects } from '@/lib/soundEffects';
 import { radioStore } from '@/lib/radioStore';
@@ -58,6 +60,7 @@ export function LiveChatView({ isDj = false, onClose, hideHeader = false }: Live
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [pinnedMessage, setPinnedMessage] = useState<ChatMessage | null>(null);
   const [activePoll, setActivePoll] = useState<LivePoll | null>(null);
+  const [activeGiveaway, setActiveGiveaway] = useState<LiveGiveaway | null>(null);
   const [showStickers, setShowStickers] = useState(false);
   const [showLeaderboard, setShowLeaderboard] = useState(false);
   const [typingUsers, setTypingUsers] = useState<string[]>([]);
@@ -107,12 +110,21 @@ export function LiveChatView({ isDj = false, onClose, hideHeader = false }: Live
     // Refresh relative timestamps every 30s
     const tick = setInterval(() => setTimeTick((t) => t + 1), 30000);
 
+    // Sync active live giveaway from Supabase
+    const syncGiveaway = () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      fetchActiveGiveaway().then(setActiveGiveaway).catch(() => {});
+    };
+    syncGiveaway();
+    const giveawayPoll = setInterval(syncGiveaway, 4500);
+
     return () => {
       unsubscribe();
       unsubInteractive();
       unsubIncoming();
       unsubSound();
       clearInterval(tick);
+      clearInterval(giveawayPoll);
     };
   }, [isDj]);
 
@@ -225,6 +237,16 @@ export function LiveChatView({ isDj = false, onClose, hideHeader = false }: Live
       await chatStore.sendMessage(text, { isDj });
       setInputText('');
       scrollToBottom(true);
+
+      // Check if listener guessed the live giveaway winning number
+      if (!isDj && activeGiveaway?.status === 'active') {
+        const guessRes = await checkGiveawayGuess(text, userName);
+        if (guessRes.won && guessRes.giveaway) {
+          setActiveGiveaway(guessRes.giveaway);
+          reactionsBus.send('🎉');
+          setTimeout(() => reactionsBus.send('🔥'), 350);
+        }
+      }
     } catch (err: any) {
       setSendError(err?.message || 'No se pudo enviar el mensaje.');
       setTimeout(() => setSendError(''), 2200);
@@ -446,6 +468,47 @@ export function LiveChatView({ isDj = false, onClose, hideHeader = false }: Live
                   </span>
                 </div>
               ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Active Live Giveaway Banner (Controlled from /studio -> Sorteos) */}
+      {activeGiveaway && (
+        <div
+          className={`px-3.5 py-2.5 border-b shrink-0 animate-in fade-in duration-200 ${
+            activeGiveaway.status === 'won'
+              ? 'bg-gradient-to-r from-emerald-500/20 via-[#0d1f17]/95 to-[#e5b45f]/20 border-emerald-400/45'
+              : 'bg-gradient-to-r from-[#e5b45f]/22 via-[#18140d]/95 to-[#e5b45f]/15 border-[#e5b45f]/45'
+          }`}
+        >
+          {activeGiveaway.status === 'won' ? (
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-[10px] font-black uppercase tracking-wider text-emerald-300">
+                  🏆 ¡YA HAY GANADOR! · Número #{activeGiveaway.winnerNumber}
+                </p>
+                <p className="text-xs font-bold text-white truncate mt-0.5">
+                  🎉 {activeGiveaway.winnerName} ganó: <span className="text-[#e5b45f]">{activeGiveaway.prize}</span>
+                </p>
+              </div>
+              <span className="px-2 py-0.5 rounded-full bg-emerald-500/25 border border-emerald-400/40 text-emerald-200 text-[9px] font-extrabold uppercase shrink-0">
+                Finalizado
+              </span>
+            </div>
+          ) : (
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-[10px] font-black uppercase tracking-wider text-[#e5b45f]">
+                  🎁 SORTEO EN VIVO · Adivina del {activeGiveaway.minNum} al {activeGiveaway.maxNum}
+                </p>
+                <p className="text-xs font-bold text-white truncate mt-0.5">
+                  Premio: {activeGiveaway.prize} — ¡Escribe tu número aquí!
+                </p>
+              </div>
+              <span className="px-2 py-0.5 rounded-full bg-[#e5b45f] text-black text-[9px] font-extrabold uppercase shrink-0 animate-pulse">
+                Activo
+              </span>
             </div>
           )}
         </div>

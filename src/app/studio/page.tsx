@@ -33,6 +33,12 @@ import {
   RadioPermissions,
 } from '@/lib/djPermissions';
 import { fetchTopSongs, TopSongEntry } from '@/lib/songLikesStore';
+import {
+  fetchActiveGiveaway,
+  startLiveGiveaway,
+  endLiveGiveaway,
+  LiveGiveaway,
+} from '@/lib/giveawayStore';
 import { broadcastMetricsStore } from '@/lib/broadcastMetricsStore';
 import { reactionsBus, LiveReactionEvent } from '@/lib/reactionsBus';
 import { StudioChatHub } from '@/components/studio/StudioChatHub';
@@ -170,7 +176,7 @@ const SOUNDBOARD_EFFECTS: {
   { id: 'jingle', label: 'Jingle Nexo', emoji: '✨', keyHint: '6' },
 ];
 
-type ConsoleTab = 'mixer' | 'push' | 'signal' | 'top' | 'permissions';
+type ConsoleTab = 'mixer' | 'push' | 'signal' | 'top' | 'giveaway' | 'permissions';
 
 export default function StudioDashboardPage() {
   const [stationState, setStationState] = useState<StationState>(radioStore.getStationState());
@@ -241,6 +247,68 @@ export default function StudioDashboardPage() {
   const [permToast, setPermToast] = useState('');
   const [topSongs, setTopSongs] = useState<TopSongEntry[]>([]);
   const [loadingTopSongs, setLoadingTopSongs] = useState(false);
+
+  // Live Giveaway ("Adivina el número") state
+  const [activeGiveaway, setActiveGiveaway] = useState<LiveGiveaway | null>(null);
+  const [gwPrize, setGwPrize] = useState('Premio Sorpresa Radio Nexo');
+  const [gwMin, setGwMin] = useState('1');
+  const [gwMax, setGwMax] = useState('100');
+  const [gwSecret, setGwSecret] = useState('');
+  const [gwBusy, setGwBusy] = useState(false);
+  const [gwToast, setGwToast] = useState('');
+
+  useEffect(() => {
+    const syncGw = () => {
+      fetchActiveGiveaway().then(setActiveGiveaway).catch(() => {});
+    };
+    syncGw();
+    const timer = setInterval(syncGw, 4500);
+    return () => clearInterval(timer);
+  }, []);
+
+  const handleRandomGiveawayNum = () => {
+    const min = Math.max(0, parseInt(gwMin, 10) || 1);
+    const max = Math.max(min + 1, parseInt(gwMax, 10) || 100);
+    const pick = Math.floor(Math.random() * (max - min + 1)) + min;
+    setGwSecret(String(pick));
+  };
+
+  const handleStartGiveaway = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const min = Math.max(0, parseInt(gwMin, 10) || 1);
+    const max = Math.max(min + 1, parseInt(gwMax, 10) || 100);
+    const secret = parseInt(gwSecret, 10);
+    if (Number.isNaN(secret) || secret < min || secret > max) {
+      setGwToast(`El número secreto debe estar entre ${min} y ${max}`);
+      setTimeout(() => setGwToast(''), 2500);
+      return;
+    }
+    setGwBusy(true);
+    const res = await startLiveGiveaway({
+      prize: gwPrize.trim() || 'Premio Sorpresa Radio Nexo',
+      secretNumber: secret,
+      minNum: min,
+      maxNum: max,
+    });
+    setGwBusy(false);
+    if (res.ok && res.giveaway) {
+      setActiveGiveaway(res.giveaway);
+      setGwSecret('');
+      setGwToast('🎉 ¡Sorteo lanzado en vivo en el chat!');
+    } else {
+      setGwToast('No se pudo lanzar el sorteo');
+    }
+    setTimeout(() => setGwToast(''), 3000);
+  };
+
+  const handleEndGiveaway = async () => {
+    setGwBusy(true);
+    await endLiveGiveaway();
+    setActiveGiveaway(null);
+    setGwBusy(false);
+    setGwToast('Sorteo cerrado y limpiado');
+    setTimeout(() => setGwToast(''), 2500);
+  };
 
   const loadTopSongs = useCallback(async () => {
     setLoadingTopSongs(true);
@@ -895,6 +963,22 @@ export default function StudioDashboardPage() {
                 <span>Top Votadas</span>
               </button>
 
+              <button
+                type="button"
+                onClick={() => setActiveTab('giveaway')}
+                className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                  activeTab === 'giveaway'
+                    ? 'bg-[#e5b45f] text-black shadow-md shadow-[#e5b45f]/20'
+                    : 'text-gray-400 hover:text-white hover:bg-white/5'
+                }`}
+              >
+                <span>🎁</span>
+                <span>Sorteos</span>
+                {activeGiveaway?.status === 'active' && (
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
+                )}
+              </button>
+
               {isPermAdmin && (
                   <button
                     type="button"
@@ -1100,6 +1184,22 @@ export default function StudioDashboardPage() {
               >
                 <span>❤️</span>
                 <span>Top Votadas</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('giveaway')}
+                className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                  activeTab === 'giveaway'
+                    ? 'bg-[#e5b45f] text-black shadow-md shadow-[#e5b45f]/20'
+                    : 'text-gray-400 hover:text-white hover:bg-white/5'
+                }`}
+              >
+                <span>🎁</span>
+                <span>Sorteos</span>
+                {activeGiveaway?.status === 'active' && (
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
+                )}
               </button>
 
               {isPermAdmin && (
@@ -1334,7 +1434,158 @@ export default function StudioDashboardPage() {
               </div>
             )}
 
-            {/* Tab 5: Admin Radio Permissions per DJ (synced with Supabase & DJ NEXO) */}
+            {/* Tab 5: Live Giveaway ("Adivina el número") */}
+            {activeTab === 'giveaway' && (
+              <div className="p-4 space-y-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-bold text-[#e5b45f]">
+                      🎁 Sorteo en Vivo — Adivina el Número
+                    </p>
+                    <p className="text-[11px] text-gray-400 mt-0.5">
+                      Pon un número secreto y el primer oyente que lo escriba en el chat gana automáticamente (el número viaja encriptado, nadie puede hacer trampa).
+                    </p>
+                  </div>
+                  {gwToast && (
+                    <span className="text-[11px] font-semibold text-emerald-400">{gwToast}</span>
+                  )}
+                </div>
+
+                {activeGiveaway ? (
+                  <div
+                    className={`p-4 rounded-2xl border space-y-3 ${
+                      activeGiveaway.status === 'won'
+                        ? 'bg-emerald-500/15 border-emerald-400/45'
+                        : 'bg-[#e5b45f]/10 border-[#e5b45f]/40'
+                    }`}
+                  >
+                    {activeGiveaway.status === 'won' ? (
+                      <>
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-black uppercase tracking-wider text-emerald-300">
+                            🏆 ¡TENEMOS GANADOR!
+                          </span>
+                          <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/25 text-emerald-200 text-[10px] font-bold">
+                            Número #{activeGiveaway.winnerNumber}
+                          </span>
+                        </div>
+                        <p className="text-base font-extrabold text-white">
+                          🎉 {activeGiveaway.winnerName}
+                        </p>
+                        <p className="text-xs text-gray-300">
+                          Premio ganado: <strong className="text-[#e5b45f]">{activeGiveaway.prize}</strong>
+                        </p>
+                      </>
+                    ) : (
+                      <>
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-black uppercase tracking-wider text-[#e5b45f]">
+                            ● SORTEO ACTIVO EN EL CHAT
+                          </span>
+                          <span className="text-[11px] font-mono text-gray-300">
+                            Rango: {activeGiveaway.minNum} – {activeGiveaway.maxNum}
+                          </span>
+                        </div>
+                        <p className="text-sm font-bold text-white">
+                          Premio: {activeGiveaway.prize}
+                        </p>
+                        <p className="text-[11px] text-gray-400">
+                          Esperando al primer oyente que adivine el número secreto en el chat...
+                        </p>
+                      </>
+                    )}
+
+                    <button
+                      type="button"
+                      disabled={gwBusy}
+                      onClick={handleEndGiveaway}
+                      className="px-4 py-2 rounded-xl bg-white/10 hover:bg-rose-500/25 border border-white/15 hover:border-rose-400/40 text-xs font-bold text-white cursor-pointer transition-colors disabled:opacity-50"
+                    >
+                      {activeGiveaway.status === 'won' ? '🧹 Limpiar y preparar nuevo sorteo' : '🛑 Terminar sorteo actual'}
+                    </button>
+                  </div>
+                ) : (
+                  <form onSubmit={handleStartGiveaway} className="space-y-3">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-gray-300 mb-1">
+                        Premio del sorteo
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        maxLength={90}
+                        value={gwPrize}
+                        onChange={(e) => setGwPrize(e.target.value)}
+                        placeholder="Ej: Recarga de $20.000, Boleto VIP, Camiseta..."
+                        className="w-full px-3 py-2 rounded-xl bg-black/50 border border-white/10 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-[#e5b45f]"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2.5">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-gray-300 mb-1">
+                          Desde
+                        </label>
+                        <input
+                          type="number"
+                          required
+                          min={0}
+                          value={gwMin}
+                          onChange={(e) => setGwMin(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl bg-black/50 border border-white/10 text-xs text-white focus:outline-none focus:border-[#e5b45f]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-gray-300 mb-1">
+                          Hasta
+                        </label>
+                        <input
+                          type="number"
+                          required
+                          min={1}
+                          value={gwMax}
+                          onChange={(e) => setGwMax(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl bg-black/50 border border-white/10 text-xs text-white focus:outline-none focus:border-[#e5b45f]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-[#e5b45f] mb-1">
+                          Número ganador
+                        </label>
+                        <div className="flex gap-1">
+                          <input
+                            type="number"
+                            required
+                            value={gwSecret}
+                            onChange={(e) => setGwSecret(e.target.value)}
+                            placeholder="Ej: 47"
+                            className="w-full min-w-0 px-2.5 py-2 rounded-xl bg-black/50 border border-[#e5b45f]/40 text-xs text-[#e5b45f] font-bold focus:outline-none focus:border-[#e5b45f]"
+                          />
+                          <button
+                            type="button"
+                            onClick={handleRandomGiveawayNum}
+                            title="Generar número ganador al azar"
+                            className="px-2.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs cursor-pointer shrink-0"
+                          >
+                            🎲
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={gwBusy || !gwSecret}
+                      className="w-full py-2.5 rounded-xl bg-gradient-to-r from-[#e5b45f] to-[#f5cd82] hover:from-[#f5cd82] hover:to-[#e5b45f] text-black font-extrabold text-xs uppercase tracking-wider shadow-lg shadow-[#e5b45f]/25 cursor-pointer disabled:opacity-40"
+                    >
+                      {gwBusy ? 'Lanzando sorteo...' : '🚀 Lanzar Sorteo en Vivo en el Chat'}
+                    </button>
+                  </form>
+                )}
+              </div>
+            )}
+
+            {/* Tab 6: Admin Radio Permissions per DJ (synced with Supabase & DJ NEXO) */}
             {activeTab === 'permissions' && isPermAdmin && (
               <div className="p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
