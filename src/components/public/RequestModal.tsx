@@ -1,8 +1,9 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { X, Music2, Heart, CheckCircle2, AlertCircle } from 'lucide-react';
+import { X, Music2, Mic, CheckCircle2, AlertCircle } from 'lucide-react';
 import { radioStore } from '@/lib/radioStore';
+import VoiceNoteRecorder from './VoiceNoteRecorder';
 
 interface RequestModalProps {
   isOpen: boolean;
@@ -10,6 +11,7 @@ interface RequestModalProps {
 }
 
 export default function RequestModal({ isOpen, onClose }: RequestModalProps) {
+  const [mode, setMode] = useState<'song' | 'voice'>('song');
   const [name, setName] = useState('');
   const [songTitle, setSongTitle] = useState('');
   const [artist, setArtist] = useState('');
@@ -74,25 +76,44 @@ export default function RequestModal({ isOpen, onClose }: RequestModalProps) {
         {/* Ambient Top Glow */}
         <div className="absolute -top-16 left-1/2 -translate-x-1/2 w-48 h-24 bg-[#e5b45f]/20 blur-3xl pointer-events-none" />
 
-        <div className="flex items-center justify-between pb-4 border-b border-white/10">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-[#e5b45f]/15 flex items-center justify-center text-[#e5b45f]">
-              <Music2 className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="text-lg font-semibold text-white">Pedir una canción</h3>
-              <p className="text-xs text-gray-400">Envía tu dedicatoria a la cabina de Radio Nexo</p>
-            </div>
+        <div className="flex items-center justify-between pb-3.5 border-b border-white/10">
+          <div className="flex items-center gap-1 bg-white/5 p-1 rounded-xl border border-white/10">
+            <button
+              type="button"
+              onClick={() => setMode('song')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                mode === 'song'
+                  ? 'bg-[#e5b45f] text-black shadow-md'
+                  : 'text-gray-400 hover:text-white'
+              }`}
+            >
+              <Music2 className="w-3.5 h-3.5" />
+              <span>Pedir Canción</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode('voice')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                mode === 'voice'
+                  ? 'bg-[#e5b45f] text-black shadow-md'
+                  : 'text-gray-400 hover:text-white'
+              }`}
+            >
+              <Mic className="w-3.5 h-3.5" />
+              <span>Saludo de Voz</span>
+            </button>
           </div>
           <button
             onClick={onClose}
-            className="p-2 rounded-lg text-gray-400 hover:text-white hover:bg-white/5 transition-colors"
+            className="p-2 rounded-lg text-gray-400 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {isSuccess ? (
+        {mode === 'voice' ? (
+          <VoiceNoteRecorder onSuccessClose={onClose} />
+        ) : isSuccess ? (
           <div className="py-12 flex flex-col items-center justify-center text-center">
             <div className="w-16 h-16 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center mb-4">
               <CheckCircle2 className="w-8 h-8" />

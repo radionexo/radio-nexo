@@ -68,6 +68,7 @@ const EXTERNAL2_RADIO_NAME = envVars.EXTERNAL2_RADIO_NAME || PUBLIC_DEFAULTS.EXT
 const TUNNEL_URL = (envVars.CLOUDFLARE_TUNNEL_URL || PUBLIC_DEFAULTS.TUNNEL_URL).replace(/\/+$/, '');
 const LIVE_LOCK_ROW_ID = '77777777-7777-4777-8777-777777777777';
 const PERMISSIONS_ROW_ID = '88888888-8888-4888-8888-888888888888';
+const VOICE_NOTES_ROW_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const DEFAULT_ADMIN_EMAILS = ['pedrojmcalderon@gmail.com', 'radionexo.co@gmail.com'];
 const LOCK_TTL_MS = 180000; // 3 minutes auto-expiry safety
 
@@ -756,6 +757,65 @@ app.whenReady().then(async () => {
       { Prefer: 'return=minimal' }
     );
     return { ok: res.ok };
+  });
+
+  // Listener Voice Notes (Saludos en Audio desde radionexo.co)
+  ipcMain.handle('voiceNotes:list', async () => {
+    const res = await supabaseRequest(
+      'GET',
+      `/rest/v1/playlists?id=eq.${VOICE_NOTES_ROW_ID}&select=id,description`
+    );
+    if (!res.ok || !Array.isArray(res.data) || !res.data.length) return { ok: true, notes: [] };
+    try {
+      const parsed = JSON.parse(res.data[0].description || '[]');
+      return { ok: true, notes: Array.isArray(parsed) ? parsed : [] };
+    } catch {
+      return { ok: true, notes: [] };
+    }
+  });
+
+  ipcMain.handle('voiceNotes:markPlayed', async (_evt, id) => {
+    const res = await supabaseRequest(
+      'GET',
+      `/rest/v1/playlists?id=eq.${VOICE_NOTES_ROW_ID}&select=id,description`
+    );
+    if (!res.ok || !Array.isArray(res.data) || !res.data.length) return { ok: false };
+    try {
+      const list = JSON.parse(res.data[0].description || '[]');
+      const next = Array.isArray(list)
+        ? list.map((n) => (n.id === id ? { ...n, played: true } : n))
+        : [];
+      await supabaseRequest(
+        'POST',
+        '/rest/v1/playlists?on_conflict=id',
+        { id: VOICE_NOTES_ROW_ID, name: '__NEXO_VOICE_NOTES__', description: JSON.stringify(next) },
+        { Prefer: 'resolution=merge-duplicates,return=minimal' }
+      );
+      return { ok: true };
+    } catch {
+      return { ok: false };
+    }
+  });
+
+  ipcMain.handle('voiceNotes:delete', async (_evt, id) => {
+    const res = await supabaseRequest(
+      'GET',
+      `/rest/v1/playlists?id=eq.${VOICE_NOTES_ROW_ID}&select=id,description`
+    );
+    if (!res.ok || !Array.isArray(res.data) || !res.data.length) return { ok: false };
+    try {
+      const list = JSON.parse(res.data[0].description || '[]');
+      const next = Array.isArray(list) ? list.filter((n) => n.id !== id) : [];
+      await supabaseRequest(
+        'POST',
+        '/rest/v1/playlists?on_conflict=id',
+        { id: VOICE_NOTES_ROW_ID, name: '__NEXO_VOICE_NOTES__', description: JSON.stringify(next) },
+        { Prefer: 'resolution=merge-duplicates,return=minimal' }
+      );
+      return { ok: true };
+    } catch {
+      return { ok: false };
+    }
   });
 
   // 1-Click Live Push Notification Alert to all radionexo.co PWA mobile subscribers

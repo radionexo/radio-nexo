@@ -948,6 +948,75 @@ class RoninDJEngine {
     }
   }
 
+  // Listener Voice Notes Playback: mode = 'cue' (private headphones) | 'onair' (live broadcast + auto-ducking!)
+  stopVoiceNote() {
+    if (this._activeVoiceAudio) {
+      try {
+        this._activeVoiceAudio.pause();
+        this._activeVoiceAudio.src = '';
+      } catch {}
+      this._activeVoiceAudio = null;
+    }
+    if (this._activeVoiceSource) {
+      try {
+        this._activeVoiceSource.disconnect();
+      } catch {}
+      this._activeVoiceSource = null;
+    }
+    if (this._voiceDuckingActive && this.musicBus && this.ctx && !this.talkoverActive) {
+      this._voiceDuckingActive = false;
+      this.musicBus.gain.setTargetAtTime(1.0, this.ctx.currentTime, 0.14);
+    }
+  }
+
+  async playVoiceNote(audioDataUrl, mode = 'cue') {
+    if (!audioDataUrl) return false;
+    this.ensureAudioContext();
+    if (this.ctx.state === 'suspended') await this.ctx.resume();
+
+    this.stopVoiceNote();
+
+    try {
+      const audio = new Audio(audioDataUrl);
+      audio.crossOrigin = 'anonymous';
+      const source = this.ctx.createMediaElementSource(audio);
+      const gain = this.ctx.createGain();
+      gain.gain.value = mode === 'onair' ? 1.35 : 1.0;
+
+      source.connect(gain);
+      if (mode === 'onair') {
+        // Duck music smoothly like Talkover while listener's voice note plays ON AIR
+        this._voiceDuckingActive = true;
+        if (this.musicBus) {
+          this.musicBus.gain.setTargetAtTime(0.22, this.ctx.currentTime, 0.08);
+        }
+        gain.connect(this.masterCompressor);
+      } else {
+        // Private Cue preview (headphones only — NEVER goes to broadcastDest!)
+        gain.connect(this.cueBus);
+      }
+
+      this._activeVoiceAudio = audio;
+      this._activeVoiceSource = source;
+
+      const finish = () => {
+        if (this._activeVoiceAudio === audio) {
+          this.stopVoiceNote();
+        }
+      };
+      audio.addEventListener('ended', finish);
+      audio.addEventListener('error', finish);
+
+      await audio.play();
+      return true;
+    } catch (err) {
+      console.error('Voice note playback error:', err);
+      this.stopVoiceNote();
+      this.emit('toast', 'No se pudo reproducir esa nota de voz');
+      return false;
+    }
+  }
+
   async setTalkover(active, deviceId) {
     this.ensureAudioContext();
     if (this.ctx.state === 'suspended') {

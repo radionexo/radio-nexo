@@ -1608,49 +1608,112 @@
   tabAutoDj.addEventListener('click', () => switchRightTab('autodj'));
   if (tabRequests) tabRequests.addEventListener('click', () => switchRightTab('requests'));
 
+  let cachedVoiceNotes = [];
+
   async function pollSongRequests() {
     if (!requestsListEl) return;
-    const res = await api.getSongRequests();
-    if (!res?.ok) return;
-    const reqs = res.requests || [];
-    const pending = reqs.filter((r) => r.status === 'pending');
+    const [reqRes, vnRes] = await Promise.all([api.getSongRequests(), api.getVoiceNotes()]);
+    const reqs = reqRes?.ok ? reqRes.requests || [] : [];
+    const voiceNotes = vnRes?.ok ? vnRes.notes || [] : [];
+    cachedVoiceNotes = voiceNotes;
+
+    const pendingReqs = reqs.filter((r) => r.status === 'pending');
+    const unplayedVoices = voiceNotes.filter((v) => !v.played);
+    const totalBadge = pendingReqs.length + unplayedVoices.length;
 
     if (reqPendingBadge) {
-      if (pending.length > 0) {
-        reqPendingBadge.textContent = String(pending.length);
+      if (totalBadge > 0) {
+        reqPendingBadge.textContent = String(totalBadge);
         reqPendingBadge.classList.remove('hidden');
       } else {
         reqPendingBadge.classList.add('hidden');
       }
     }
 
-    const visible = reqs.filter((r) => r.status !== 'discarded').slice(0, 20);
-    if (!visible.length) {
-      requestsListEl.innerHTML = `<div style="padding:18px 10px;text-align:center;font-size:11px;color:var(--muted);">No hay pedidos de canciones pendientes.</div>`;
+    const visibleReqs = reqs.filter((r) => r.status !== 'discarded').slice(0, 18);
+    if (!voiceNotes.length && !visibleReqs.length) {
+      requestsListEl.innerHTML = `<div style="padding:18px 10px;text-align:center;font-size:11px;color:var(--muted);">No hay saludos de voz ni pedidos pendientes.</div>`;
       return;
     }
 
-    requestsListEl.innerHTML = visible
-      .map((r) => {
-        const isPlayed = r.status === 'played';
-        return `
-        <div class="chat-msg ${isPlayed ? '' : 'dj'}" style="opacity:${isPlayed ? '0.55' : '1'};">
-          <div class="chat-author">
-            <span>🎵 ${escapeHtml(r.song_title || '')}</span>
-            <span class="chat-time">${isPlayed ? '✓ Sonó' : 'Pendiente'}</span>
-          </div>
-          <div style="font-size:10px;color:var(--muted);margin-bottom:3px;">
-            ${escapeHtml(r.artist || '')} · Pedido por <strong style="color:#fff;">${escapeHtml(r.name || 'Oyente')}</strong>
-          </div>
-          ${r.dedication ? `<div style="font-size:10px;font-style:italic;color:#fcd34d;margin-bottom:4px;">"${escapeHtml(r.dedication)}"</div>` : ''}
-          <div style="display:flex;gap:4px;margin-top:4px;">
-            <button class="load-btn" data-req-search="${escapeHtml(r.song_title || '')}" title="Buscar esta canción en tu biblioteca">🔍 Buscar</button>
-            ${!isPlayed ? `<button class="load-btn q" data-req-done="${r.id}" title="Marcar como reproducida">✓ Sonó</button>` : ''}
-            <button class="load-btn rm" data-req-del="${r.id}" title="Descartar pedido">✕</button>
-          </div>
-        </div>`;
-      })
-      .join('');
+    const voiceHtml = voiceNotes.length
+      ? `<div style="font-size:10px;font-weight:800;color:var(--gold);letter-spacing:0.08em;padding:2px 4px 4px;text-transform:uppercase;">🎙️ Saludos de Voz (${voiceNotes.length})</div>` +
+        voiceNotes
+          .map((v) => {
+            const isPlayed = Boolean(v.played);
+            return `
+            <div class="chat-msg ${isPlayed ? '' : 'dj'}" style="opacity:${isPlayed ? '0.62' : '1'};border-left:3px solid ${isPlayed ? '#64748b' : '#10b981'};">
+              <div class="chat-author">
+                <span>🎙️ ${escapeHtml(v.senderName || 'Oyente')}</span>
+                <span class="chat-time">${v.durationSec || 5}s ${isPlayed ? '· ✓ Salió' : '· Nuevo'}</span>
+              </div>
+              ${v.note ? `<div style="font-size:10px;color:#fcd34d;font-style:italic;margin-bottom:4px;">"${escapeHtml(v.note)}"</div>` : ''}
+              <div style="display:flex;gap:4px;margin-top:4px;flex-wrap:wrap;">
+                <button class="load-btn" data-vn-cue="${v.id}" title="Pre-escucha privada solo en tus audífonos (NO sale al aire)">🎧 Escuchar</button>
+                <button class="load-btn q" data-vn-air="${v.id}" title="Poner al aire (baja la música automáticamente)">📡 AL AIRE</button>
+                <button class="load-btn rm" data-vn-del="${v.id}" title="Eliminar nota de voz">✕</button>
+              </div>
+            </div>`;
+          })
+          .join('')
+      : '';
+
+    const reqHtml = visibleReqs.length
+      ? `<div style="font-size:10px;font-weight:800;color:var(--muted);letter-spacing:0.08em;padding:${voiceNotes.length ? '8px' : '2px'} 4px 4px;text-transform:uppercase;">🎵 Pedidos Musicales (${visibleReqs.length})</div>` +
+        visibleReqs
+          .map((r) => {
+            const isPlayed = r.status === 'played';
+            return `
+            <div class="chat-msg ${isPlayed ? '' : 'dj'}" style="opacity:${isPlayed ? '0.55' : '1'};">
+              <div class="chat-author">
+                <span>🎵 ${escapeHtml(r.song_title || '')}</span>
+                <span class="chat-time">${isPlayed ? '✓ Sonó' : 'Pendiente'}</span>
+              </div>
+              <div style="font-size:10px;color:var(--muted);margin-bottom:3px;">
+                ${escapeHtml(r.artist || '')} · Pedido por <strong style="color:#fff;">${escapeHtml(r.name || 'Oyente')}</strong>
+              </div>
+              ${r.dedication ? `<div style="font-size:10px;font-style:italic;color:#fcd34d;margin-bottom:4px;">"${escapeHtml(r.dedication)}"</div>` : ''}
+              <div style="display:flex;gap:4px;margin-top:4px;">
+                <button class="load-btn" data-req-search="${escapeHtml(r.song_title || '')}" title="Buscar esta canción en tu biblioteca">🔍 Buscar</button>
+                ${!isPlayed ? `<button class="load-btn q" data-req-done="${r.id}" title="Marcar como reproducida">✓ Sonó</button>` : ''}
+                <button class="load-btn rm" data-req-del="${r.id}" title="Descartar pedido">✕</button>
+              </div>
+            </div>`;
+          })
+          .join('')
+      : '';
+
+    requestsListEl.innerHTML = voiceHtml + reqHtml;
+
+    requestsListEl.querySelectorAll('[data-vn-cue]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const vn = cachedVoiceNotes.find((x) => x.id === btn.dataset.vnCue);
+        if (!vn) return;
+        const ok = await engine.playVoiceNote(vn.audioDataUrl, 'cue');
+        if (ok) showToast(`🎧 Pre-escuchando saludo de ${vn.senderName} (solo audífonos)`);
+      });
+    });
+
+    requestsListEl.querySelectorAll('[data-vn-air]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const vn = cachedVoiceNotes.find((x) => x.id === btn.dataset.vnAir);
+        if (!vn) return;
+        const ok = await engine.playVoiceNote(vn.audioDataUrl, 'onair');
+        if (ok) {
+          showToast(`📡 Saludo de ${vn.senderName} AL AIRE (música atenuada automáticamente)`);
+          await api.markVoiceNotePlayed(vn.id);
+          pollSongRequests();
+        }
+      });
+    });
+
+    requestsListEl.querySelectorAll('[data-vn-del]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        await api.deleteVoiceNote(btn.dataset.vnDel);
+        showToast('🗑 Saludo de voz eliminado');
+        pollSongRequests();
+      });
+    });
 
     requestsListEl.querySelectorAll('[data-req-search]').forEach((btn) => {
       btn.addEventListener('click', () => {

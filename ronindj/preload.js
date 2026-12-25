@@ -13,6 +13,9 @@ contextBridge.exposeInMainWorld('roninAPI', {
   sendChatMessage: (userName, message) => ipcRenderer.invoke('chat:send', { userName, message }),
   getSongRequests: () => ipcRenderer.invoke('requests:list'),
   updateRequestStatus: (id, status) => ipcRenderer.invoke('requests:updateStatus', { id, status }),
+  getVoiceNotes: () => ipcRenderer.invoke('voiceNotes:list'),
+  markVoiceNotePlayed: (id) => ipcRenderer.invoke('voiceNotes:markPlayed', id),
+  deleteVoiceNote: (id) => ipcRenderer.invoke('voiceNotes:delete', id),
   sendLivePushAlert: (djName, showTitle) => ipcRenderer.invoke('push:notifyLive', { djName, showTitle }),
   startBridge: () => ipcRenderer.invoke('bridge:start'),
   updateNowPlaying: (title, artist) =>
