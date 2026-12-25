@@ -275,6 +275,12 @@ export function LiveChatView({ isDj = false, onClose, hideHeader = false }: Live
           setActiveGiveaway(guessRes.giveaway);
           reactionsBus.send('🎉');
           setTimeout(() => reactionsBus.send('🔥'), 350);
+          chatStore
+            .sendMessage(
+              `🏆 ¡TENEMOS GANADOR! 🎉 ¡Felicidades ${guessRes.giveaway.winnerName}! Adivinó el número secreto (${guessRes.giveaway.winnerNumber}) y ganó: ${guessRes.giveaway.prize} 🎁🔥`,
+              { isDj: true }
+            )
+            .catch(() => {});
         }
       }
     } catch (err: any) {

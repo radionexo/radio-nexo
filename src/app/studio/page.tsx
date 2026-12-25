@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { audioEngine } from '@/lib/audioEngine';
 import { radioStore } from '@/lib/radioStore';
+import { chatStore } from '@/lib/chatStore';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import {
   fetchDjPermissionsConfig,
@@ -37,6 +38,7 @@ import {
   fetchActiveGiveaway,
   startLiveGiveaway,
   endLiveGiveaway,
+  checkGiveawayGuess,
   LiveGiveaway,
 } from '@/lib/giveawayStore';
 import { broadcastMetricsStore } from '@/lib/broadcastMetricsStore';
@@ -265,6 +267,53 @@ export default function StudioDashboardPage() {
     const timer = setInterval(syncGw, 4500);
     return () => clearInterval(timer);
   }, []);
+
+  // Studio Referee: checks every incoming listener chat message against the active giveaway
+  // so winners are declared instantly even if their phone hasn't reloaded the newest JS!
+  const checkedGwMsgIdsRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!activeGiveaway || activeGiveaway.status !== 'active') return;
+    const startMs = new Date(activeGiveaway.startedAt).getTime() - 2000;
+
+    const inspectMessage = async (msg: { id?: string; text?: string; user_name?: string; is_dj?: boolean; created_at?: string }) => {
+      if (!msg || msg.is_dj || !msg.text || !/\d/.test(msg.text)) return;
+      if (msg.id && checkedGwMsgIdsRef.current.has(msg.id)) return;
+      const t = msg.created_at ? new Date(msg.created_at).getTime() : Date.now();
+      if (t < startMs) return;
+      if (msg.id) checkedGwMsgIdsRef.current.add(msg.id);
+
+      const res = await checkGiveawayGuess(msg.text, msg.user_name || 'Oyente');
+      if (res.won && res.giveaway) {
+        setActiveGiveaway(res.giveaway);
+        reactionsBus.send('🎉');
+        setTimeout(() => reactionsBus.send('🔥'), 350);
+        // Broadcast winner announcement via chatStore so every open screen sees it immediately
+        chatStore
+          .sendMessage(
+            `🏆 ¡TENEMOS GANADOR! 🎉 ¡Felicidades ${res.giveaway.winnerName}! Adivinó el número secreto (${res.giveaway.winnerNumber}) y ganó: ${res.giveaway.prize} 🎁🔥`,
+            { isDj: true }
+          )
+          .catch(() => {});
+      }
+    };
+
+    // Check recent messages already in chatStore + subscribe to all incoming messages
+    chatStore.getMessages().slice(-12).forEach((m) => {
+      inspectMessage(m);
+    });
+    const unsubIncoming = chatStore.subscribeIncoming((msg) => {
+      inspectMessage(msg);
+    });
+    const unsubAll = chatStore.subscribe(() => {
+      const latest = chatStore.getMessages().slice(-5);
+      latest.forEach((m) => inspectMessage(m));
+    });
+
+    return () => {
+      unsubIncoming();
+      unsubAll();
+    };
+  }, [activeGiveaway]);
 
   const handleRandomGiveawayNum = () => {
     const min = Math.max(0, parseInt(gwMin, 10) || 1);

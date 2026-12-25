@@ -155,17 +155,5 @@ export async function checkGiveawayGuess(
   const saved = await saveGiveawayRow(wonGiveaway);
   if (!saved) return { won: false };
 
-  // Post official celebration message in chat
-  if (isSupabaseConfigured && supabase) {
-    try {
-      await supabase.from('chat_messages').insert({
-        user_name: '🏆 ¡TENEMOS GANADOR!',
-        text: `🎉 ¡FELICIDADES ${wonGiveaway.winnerName}! Adivinó el número secreto (${guessedNum}) y ganó: ${wonGiveaway.prize} 🎁🔥`,
-        is_dj: true,
-        user_id: 'nexo_giveaway_bot',
-      });
-    } catch {}
-  }
-
   return { won: true, giveaway: wonGiveaway };
 }
