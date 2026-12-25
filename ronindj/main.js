@@ -660,6 +660,8 @@ app.whenReady().then(async () => {
     externalRadioName: EXTERNAL_RADIO_NAME,
     external2RadioName: EXTERNAL2_RADIO_NAME,
     tunnelUrl: TUNNEL_URL,
+    supabaseUrl: SUPABASE_URL,
+    supabaseKey: SUPABASE_KEY,
   }));
 
   ipcMain.handle('library:scan', (_evt, dirPath) => {

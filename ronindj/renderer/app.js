@@ -1522,6 +1522,8 @@
     });
   });
 
+  let streamAudioListeners = 0;
+
   async function pollBridge() {
     const res = await api.getBridgeStatus();
     const pill = document.getElementById('pill-antenna');
@@ -1530,6 +1532,8 @@
       pill.classList.remove('offline');
       pill.classList.add('online');
       txt.textContent = `Antena Online (${res.data.bitrate || 128}k)`;
+      streamAudioListeners = Number(res.data.listenersCount || 0);
+      if (typeof renderOnlineListenersUI === 'function') renderOnlineListenersUI();
       if (res.data.activeTargets) {
         updateSimButtons(res.data.activeTargets);
       } else if (res.data.broadcastTarget) {
@@ -1542,10 +1546,159 @@
       pill.classList.remove('online');
       pill.classList.add('offline');
       txt.textContent = 'Antena Apagada';
+      streamAudioListeners = 0;
+      if (typeof renderOnlineListenersUI === 'function') renderOnlineListenersUI();
     }
   }
   pollBridge();
   setInterval(pollBridge, 4000);
+
+  // =========================================================================
+  // 5A-2. REAL-TIME ONLINE LISTENERS (SUPABASE REALTIME PRESENCE)
+  // =========================================================================
+  const listenersPill = document.getElementById('pill-listeners');
+  const listenersCountText = document.getElementById('listeners-count-text');
+  const listenersModal = document.getElementById('listeners-modal');
+  const listenersModalList = document.getElementById('listeners-modal-list');
+  const listenersModalSub = document.getElementById('listeners-modal-sub');
+  const presenceMap = new Map(); // key -> { user_name, is_dj, joined_at }
+
+  function renderOnlineListenersUI() {
+    const allPresent = Array.from(presenceMap.values());
+    const webListeners = allPresent.filter((u) => !u.is_dj);
+    const totalShown = Math.max(webListeners.length, streamAudioListeners);
+
+    if (listenersCountText) {
+      listenersCountText.textContent = String(totalShown);
+    }
+    if (listenersModalSub) {
+      listenersModalSub.textContent = `${webListeners.length} en radionexo.co · ${streamAudioListeners} escuchando audio HD`;
+    }
+    if (!listenersModalList) return;
+
+    if (!allPresent.length) {
+      listenersModalList.innerHTML = `<div style="padding:22px 10px;text-align:center;font-size:12px;color:var(--muted);">Aún no hay oyentes conectados en la web en este instante.</div>`;
+      return;
+    }
+
+    const sorted = [...allPresent].sort((a, b) => (a.is_dj === b.is_dj ? 0 : a.is_dj ? -1 : 1));
+    listenersModalList.innerHTML = sorted
+      .map((u) => {
+        const letter = (u.user_name || 'O').replace(/^[^\p{L}\p{N}]+/u, '').slice(0, 1).toUpperCase() || 'O';
+        const badge = u.is_dj
+          ? `<span style="font-size:9px;padding:2px 6px;border-radius:99px;background:rgba(229,180,95,0.2);color:var(--gold);border:1px solid rgba(229,180,95,0.4);font-weight:800;">CABINA</span>`
+          : `<span style="font-size:9px;padding:2px 6px;border-radius:99px;background:rgba(16,185,129,0.15);color:#34d399;border:1px solid rgba(16,185,129,0.35);font-weight:700;">● EN LÍNEA</span>`;
+        return `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:10px;background:rgba(255,255,255,0.04);border:1px solid var(--border);">
+          <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+            <div style="width:28px;height:28px;border-radius:50%;background:${u.is_dj ? 'var(--gold)' : 'rgba(229,180,95,0.15)'};color:${u.is_dj ? '#090a0d' : 'var(--gold)'};display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;flex-shrink:0;">
+              ${u.is_dj ? '🎧' : escapeHtml(letter)}
+            </div>
+            <span style="font-size:12px;font-weight:700;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(u.user_name || 'Oyente')}</span>
+          </div>
+          ${badge}
+        </div>`;
+      })
+      .join('');
+  }
+
+  if (listenersPill && listenersModal) {
+    listenersPill.addEventListener('click', () => {
+      renderOnlineListenersUI();
+      listenersModal.classList.add('open');
+    });
+    document.getElementById('btn-close-listeners-modal')?.addEventListener('click', () => {
+      listenersModal.classList.remove('open');
+    });
+    listenersModal.addEventListener('click', (e) => {
+      if (e.target === listenersModal) listenersModal.classList.remove('open');
+    });
+  }
+
+  function connectSupabasePresence() {
+    if (!config?.supabaseUrl || !config?.supabaseKey) return;
+    const wsBase = config.supabaseUrl.replace(/^https:\/\//i, 'wss://').replace(/\/+$/, '');
+    const wsUrl = `${wsBase}/realtime/v1/websocket?apikey=${encodeURIComponent(config.supabaseKey)}&vsn=1.0.0`;
+    let ws = null;
+    let hbTimer = null;
+    let refId = 1;
+
+    const open = () => {
+      try {
+        ws = new WebSocket(wsUrl);
+      } catch {
+        setTimeout(open, 6000);
+        return;
+      }
+
+      ws.onopen = () => {
+        ws.send(
+          JSON.stringify({
+            topic: 'realtime:nexo_global_realtime',
+            event: 'phx_join',
+            payload: { config: { broadcast: { self: false }, presence: { key: '' } } },
+            ref: String(refId++),
+          })
+        );
+        clearInterval(hbTimer);
+        hbTimer = setInterval(() => {
+          if (ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ topic: 'phoenix', event: 'heartbeat', payload: {}, ref: String(refId++) }));
+          }
+        }, 25000);
+      };
+
+      ws.onmessage = (evt) => {
+        try {
+          const msg = JSON.parse(evt.data);
+          if (msg.event === 'presence_state' && msg.payload) {
+            presenceMap.clear();
+            for (const [k, v] of Object.entries(msg.payload)) {
+              const meta = v?.metas?.[0];
+              if (meta) {
+                presenceMap.set(k, {
+                  user_name: meta.user_name || 'Oyente',
+                  is_dj: Boolean(meta.is_dj),
+                  joined_at: meta.joined_at || '',
+                });
+              }
+            }
+            renderOnlineListenersUI();
+          } else if (msg.event === 'presence_diff' && msg.payload) {
+            if (msg.payload.joins) {
+              for (const [k, v] of Object.entries(msg.payload.joins)) {
+                const meta = v?.metas?.[0];
+                if (meta) {
+                  presenceMap.set(k, {
+                    user_name: meta.user_name || 'Oyente',
+                    is_dj: Boolean(meta.is_dj),
+                    joined_at: meta.joined_at || '',
+                  });
+                }
+              }
+            }
+            if (msg.payload.leaves) {
+              for (const k of Object.keys(msg.payload.leaves)) {
+                presenceMap.delete(k);
+              }
+            }
+            renderOnlineListenersUI();
+          }
+        } catch {}
+      };
+
+      ws.onclose = () => {
+        clearInterval(hbTimer);
+        setTimeout(open, 5000);
+      };
+      ws.onerror = () => {
+        try { ws.close(); } catch {}
+      };
+    };
+
+    open();
+  }
+  connectSupabasePresence();
 
   // =========================================================================
   // 5B. LIVE RADIO NEXO CHAT + SONG REQUESTS + PUSH ALERT IN DJ NEXO
