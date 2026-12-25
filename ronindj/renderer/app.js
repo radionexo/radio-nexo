@@ -1636,7 +1636,14 @@
           JSON.stringify({
             topic: 'realtime:nexo_global_realtime',
             event: 'phx_join',
-            payload: { config: { broadcast: { self: false }, presence: { key: '' } } },
+            payload: {
+              config: {
+                broadcast: { ack: false, self: false },
+                presence: { key: 'djnexo_console', enabled: true },
+                postgres_changes: [],
+              },
+              access_token: config.supabaseKey,
+            },
             ref: String(refId++),
           })
         );
